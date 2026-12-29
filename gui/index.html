@@ -126,6 +126,12 @@
                border-radius: 8px; padding: 8px 10px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere;
                max-height: 40vh; overflow: auto; }
   .ask .what .cmd { color: var(--green); font-weight: 600; } .ask .what .add { color: #8fe3a8; } .ask .what .del { color: var(--bad); }
+  .ask .what .plain { font-family: var(--ui); font-size: 17px; color: var(--paper); }
+  dialog { width: min(640px, 92vw); max-height: 88vh; overflow: auto; background: #3a2414; color: var(--paper); border: 4px solid var(--amber); border-radius: 14px; padding: 18px 22px; font: 17px/1.45 var(--ui); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { margin: 0 0 6px; font-size: 21px; color: var(--amber); } dialog p { margin: 0 0 8px; }
+  dialog pre { max-height: 32vh; overflow: auto; background: rgba(0,0,0,.45); color: #d7f5e6; font: 13px/1.4 var(--mono); padding: 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  dialog .btns { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 18px; } dialog .btns.end { justify-content: flex-end; margin: 0; }
   .ask.root { border-color: var(--bad); background: #3e1515; }
   .ask.root .warn { color: #ffb3a8; font-weight: 700; }
   .ask input { flex: 1; min-width: 200px; font: 18px var(--hand); padding: 6px 10px; border-radius: 8px; border: 3px solid var(--ink); background: var(--paper); color: var(--paper-ink); }
@@ -140,6 +146,15 @@
                     background: var(--paper); font-family: var(--hand); font-size: 21px; padding: 8px 12px; color: var(--paper-ink); }
   .order .btn.send { background: var(--green); color: var(--ink); }
   .order .btn.stop { background: var(--neon); color: var(--ink); }
+  .order .btn.pic { background: #e8ddd0; color: var(--ink); }
+  .tray { display: flex; gap: 10px; flex-wrap: wrap; padding: 10px 16px 0; background: var(--wood-dark); }
+  .tray[hidden] { display: none; }
+  .tray div { position: relative; }
+  .tray img { height: 72px; max-width: 160px; object-fit: cover; border-radius: 8px; border: 3px solid var(--paper); display: block; }
+  .tray button { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--ink);
+                 background: var(--neon); color: var(--ink); font: 700 15px var(--ui); cursor: pointer; padding: 0; }
+  .you img { display: block; max-width: min(320px, 100%); max-height: 240px; border-radius: 6px; margin-top: 8px; }
+  .dropping .board { outline: 5px dashed var(--amber); outline-offset: -12px; }
   .sr { position: absolute; left: -9999px; }
 </style>
 </head>
@@ -283,14 +298,33 @@
     <span class="meta" id="meta">opening up…</span>
     <button id="shine" type="button" aria-pressed="false" title="Switch between the regular model and the abliterated one (no refusals)">Moonshine</button>
     <button id="fresh" type="button" title="Start a new conversation">Fresh tab</button>
+    <button id="help" type="button" title="Report a problem or update Tav">Help</button>
   </header>
   <div class="log" id="log" aria-live="polite"></div>
+  <div class="tray" id="tray" aria-label="Pictures to send" hidden></div>
   <form class="order" id="orderForm">
     <label class="sr" for="order">Your order</label>
     <textarea id="order" placeholder="Order up… (Enter sends, Shift+Enter for a new line)" autofocus></textarea>
+    <input type="file" id="picFile" accept="image/*" multiple hidden>
+    <button class="btn pic" id="picBtn" type="button" title="Show him a picture. You can also drop one anywhere here, or paste it." hidden>Picture</button>
     <button class="btn send" id="sendBtn" type="submit">Order</button>
   </form>
 </section>
+
+<dialog id="helpBox" aria-label="Help">
+  <h2>Report a problem</h2>
+  <p>This makes a report with your system details, versions and the last start of the model. No chats and no personal files. It stays on this PC until you share it.</p>
+  <p id="repNote" aria-live="polite"></p>
+  <pre id="repText" tabindex="0" hidden></pre>
+  <div class="btns"><button class="btn" id="repMake" type="button">Make the report</button>
+    <button class="btn" id="repCopy" type="button" hidden>Copy it</button>
+    <button class="btn" id="repOpen" type="button" hidden>Open the report page</button></div>
+  <h2>Update Tav</h2>
+  <p id="upNote" aria-live="polite">Looks on Tav's own web page for a newer version. Your models, chats and settings stay.</p>
+  <div class="btns"><button class="btn" id="upLook" type="button">Look for an update</button>
+    <button class="btn yes" id="upDo" type="button" hidden>Update now</button></div>
+  <div class="btns end"><button class="btn no" id="helpClose" type="button">Close</button></div>
+</dialog>
 
 <script>
 // Cel shading: every shape marked data-shade gets a hard-edged flat shadow on the side away from the neon
@@ -376,7 +410,8 @@ function onEvent(ev) {
   switch (ev.t) {
     case "user":
       cur = null; toolBox = null;
-      add("you").textContent = ev.text;
+      { const d = add("you"); d.textContent = ev.text;
+        (ev.pics || []).forEach(u => { const i = new Image(); i.alt = "your picture"; i.onload = scroll; i.src = u; d.appendChild(i); }); }
       setBusy(true);
       break;
     case "state":
@@ -396,7 +431,7 @@ function onEvent(ev) {
       const line = document.createElement("div");
       const t = ev.text;
       line.className = /^\$ |^python:|^(read|ls|search|edit|create|overwrite|fetch) |^web search /.test(t) ? "cmd"
-        : /^\s+\+/.test(t) ? "add" : /^\s+-/.test(t) ? "del" : "";
+        : /^\s+\+/.test(t) ? "add" : /^\s+-/.test(t) ? "del" : /^\u2192 /.test(t) ? "plain" : "";
       line.textContent = t;
       toolBox.appendChild(line); toolBox.scrollTop = toolBox.scrollHeight; scroll();
       break;
@@ -416,7 +451,7 @@ function onEvent(ev) {
       setState("working"); bubble.textContent = "Swappin' kegs."; setBusy(true, true);
       break;
     case "mode":
-      showMode(ev.mode, ev.model, ev.ctx); setBusy(false); setState("idle");
+      showMode(ev.mode, ev.model, ev.ctx); setEyes(ev.sees); setBusy(false); setState("idle");
       if (ev.problem) add("err").textContent = ev.problem; else barkeepSays(ev.line);
       break;
     case "clear":
@@ -427,13 +462,14 @@ function onEvent(ev) {
 }
 
 function showAsk(ev) {
-  // Copy the command (or file diff) he wants approved into the box itself, from its last command line on.
+  // The command (or file diff) he wants approved moves into the box itself, from its last command line on.
   const what = document.createElement("div"); what.className = "what";
   if (toolBox) {
     const lines = [...toolBox.children];
     let i = lines.length - 1;
     while (i > 0 && lines[i].className !== "cmd") i--;
-    lines.slice(Math.max(i, 0)).forEach(l => what.appendChild(l.cloneNode(true)));
+    lines.slice(Math.max(i, 0)).forEach(l => what.appendChild(l));
+    if (!toolBox.children.length) toolBox.remove();
   }
   cur = null; toolBox = null;
   const root = /AS ROOT/.test(ev.q);
@@ -461,6 +497,7 @@ function showAsk(ev) {
     inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
   };
   asks[ev.id] = d;
+  scroll();
 }
 function closeAsk(ev) {
   const d = asks[ev.id]; if (!d) return;
@@ -484,6 +521,50 @@ $("#shine").onclick = async () => {
   if (!r.ok) add("err").textContent = r.status === 409 ? "Hold on, I'm still on the last one." : "Couldn't switch (" + r.status + ").";
 };
 
+// Pictures: drop, paste or pick. They're redrawn here first, which makes them smaller and drops hidden details like where a photo was taken.
+const MAX_PICS = 4, MAX_SIDE = 1400;
+let sees = false, pics = [];
+const canSee = () => sees || (add("note").textContent = $("#shine").getAttribute("aria-pressed") === "true"
+  ? "He can't see pictures in Moonshine mode. Switch it off and drop it again." : "The model that's running now can't see pictures.", false);
+function setEyes(s) { sees = !!s; $("#picBtn").hidden = !sees; if (!sees) { pics = []; showTray(); } }
+function showTray() {
+  const t = $("#tray"); t.innerHTML = ""; t.hidden = !pics.length;
+  pics.forEach((u, i) => {
+    const d = document.createElement("div"), im = new Image(), x = document.createElement("button");
+    im.src = u; im.alt = "picture " + (i + 1); x.type = "button"; x.textContent = "✕"; x.setAttribute("aria-label", "Remove picture " + (i + 1));
+    x.onclick = () => { pics.splice(i, 1); showTray(); order.focus(); };
+    d.append(im, x); t.appendChild(d);
+  });
+}
+const readFile = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+async function shrink(file) {
+  const im = new Image(); im.src = await readFile(file); await im.decode();
+  const k = Math.min(1, MAX_SIDE / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas");
+  c.width = Math.max(32, Math.round(im.naturalWidth * k)); c.height = Math.max(32, Math.round(im.naturalHeight * k));
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+  const png = c.toDataURL("image/png");
+  return png.length < 3e6 ? png : c.toDataURL("image/jpeg", 0.9);
+}
+async function takeFiles(files) {
+  files = [...files];
+  if (!files.length || !canSee()) return;
+  for (const f of files) {
+    if (!f.type.startsWith("image/")) { add("err").textContent = "I can only look at pictures here, not " + f.name + "."; continue; }
+    if (pics.length >= MAX_PICS) { add("note").textContent = MAX_PICS + " pictures at a time is my limit."; break; }
+    try { pics.push(await shrink(f)); } catch (e) { add("err").textContent = "I couldn't open " + f.name + ". Try a PNG or JPEG."; }
+  }
+  showTray(); order.focus();
+}
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+let over = 0;
+addEventListener("dragenter", (e) => { if (hasFiles(e)) { e.preventDefault(); over++; document.body.classList.add("dropping"); } });
+addEventListener("dragleave", (e) => { if (hasFiles(e) && --over <= 0) { over = 0; document.body.classList.remove("dropping"); } });
+addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", (e) => { over = 0; document.body.classList.remove("dropping"); if (hasFiles(e)) { e.preventDefault(); takeFiles(e.dataTransfer.files); } });
+addEventListener("paste", (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); takeFiles(f); } });
+$("#picBtn").onclick = () => $("#picFile").click();
+$("#picFile").onchange = (e) => { takeFiles(e.target.files); e.target.value = ""; };
+
 function setBusy(b, switching) {
   busy = b;
   $("#shine").disabled = b; sendBtn.disabled = !!(b && switching);
@@ -496,22 +577,51 @@ $("#orderForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (busy) { await fetch("/api/stop", {method: "POST"}); return; }
   const text = order.value.trim();
-  if (!text) return;
-  order.value = "";
-  const r = await fetch("/api/send", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
-  if (!r.ok) { add("err").textContent = r.status === 409 ? "Hold on, I'm still on the last one." : "Couldn't send that (" + r.status + ")."; order.value = text; }
+  const mine = pics;
+  if (!text && !mine.length) return;
+  order.value = ""; pics = []; showTray();
+  const r = await fetch("/api/send", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text, pics: mine})});
+  if (!r.ok) { add("err").textContent = r.status === 409 ? "Hold on, I'm still on the last one." : "Couldn't send that (" + r.status + ")."; order.value = text; pics = mine; showTray(); }
 });
 order.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy) $("#orderForm").requestSubmit(); }
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && busy) fetch("/api/stop", {method: "POST"}); });
+// Help: nothing here runs by itself.
+const post = async (path) => { const r = await fetch(path, {method: "POST"}); const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
+$("#help").onclick = () => $("#helpBox").showModal();
+$("#helpClose").onclick = () => $("#helpBox").close();
+async function helping(btn, note, busy, job) {
+  btn.disabled = true; note.textContent = busy;
+  try { note.textContent = await job(); } catch (e) { note.textContent = "That didn't work: " + e.message; }
+  btn.disabled = false;
+}
+$("#repMake").onclick = () => helping($("#repMake"), $("#repNote"), "Making it. This takes up to a minute…", async () => {
+  $("#repText").textContent = (await post("/api/report")).text;
+  $("#repText").hidden = $("#repCopy").hidden = $("#repOpen").hidden = false;
+  return "Read it first. It's also saved as tav250-report.txt in your home folder.";
+});
+$("#repCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("#repText").textContent); $("#repNote").textContent = "Copied. Paste it into the report page."; }
+  catch { getSelection().selectAllChildren($("#repText")); $("#repNote").textContent = "Press Ctrl+C to copy it."; }
+};
+$("#repOpen").onclick = () => helping($("#repOpen"), $("#repNote"), "Opening…", async () => { await post("/api/report-page");
+  return "Opening GitHub in your browser. What you post there is public. The browser needs memory too, so I may switch to a smaller model."; });
+$("#upLook").onclick = () => helping($("#upLook"), $("#upNote"), "Looking…", async () => {
+  const v = await post("/api/version"); $("#upDo").hidden = !v.newer;
+  return v.newer ? "There's a newer version (" + v.new + "). You have " + v.have + "." : "You have the newest version" + (v.have ? " (" + v.have + ")." : ", or a copy I can't update.");
+});
+$("#upDo").onclick = () => helping($("#upDo"), $("#upNote"), "Updating. This can take a few minutes. Keep this window open…", async () => {
+  const u = await post("/api/update"); if (!u.ok) throw new Error(u.text);
+  $("#upDo").hidden = true; return "Updated to " + u.have + ". Close me and open me again to use it.";
+});
 $("#fresh").onclick = () => fetch("/api/clear", {method: "POST"});
 
 (async () => {
   try {
     const info = await (await fetch("/api/info")).json();
     cwdText = info.cwd + (info.jail ? "" : " · bubblewrap is missing, so he asks before running Python");
-    showMode(info.mode, info.model, info.ctx);
+    showMode(info.mode, info.model, info.ctx); setEyes(info.sees);
     $("#shine").hidden = !info.moonshine;   // only when its model is on this PC
     greeting = info.greeting;
   } catch (e) { $("#meta").textContent = "can't reach the bar's server"; }

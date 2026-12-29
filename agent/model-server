@@ -17,10 +17,14 @@ if [ "$MODE" = house ] && [ "${TAV250_ENGINE:-}" != llama ] && [ -z "${LLM_MODEL
   echo "starting p36-server (PreonStar)"
   # 32K tab and no word prediction on purpose: 48K with it on ran the board critically low on memory (2026-12-27).
   SLIM=(); [ -z "${LLM_CTX:-}" ] && SLIM=(--slim "${LLM_MEM_SLIM:-12550}" "--ctx 24576 --prefill-chunk 256")
+  # His eyes for pictures, read from the SSD while he looks (get-preonstar eyes).
+  # 1024 per picture (about 1400x770): at 2048 a full-screen picture took 540 MiB for a moment and ended the model with the window open (2026-12-29). TAV250_EYES=0 leaves them out.
+  EYES=("$PM"/vision/*.safetensors); LOOK=()
+  [ -f "${EYES[0]}" ] && [ "${TAV250_EYES:-1}" != 0 ] && LOOK=(--vision "${EYES[0]}" --image-max-tokens 1024)
   # It takes 12700 MiB (12550 with the smaller settings; bench/memneed.py), measured on CachyOS; the same on Bazzite, whose desktop leaves about 900 MiB less for it (2026-12-28).
   exec python3 "$HERE/guarded" --floor "${LLM_MEM_FLOOR:-600}" --need "${LLM_MEM_NEED:-12700}" "${SLIM[@]}" "$PS" --vulkan -m "$PM" --alias Qwen4-35B-A3B-BCQ \
     --host 127.0.0.1 --port "${LLM_PORT:-8088}" --ctx "${LLM_CTX:-32768}" --cache-type-k q8_0 --cache-type-v q4_0 \
-    --prefill-chunk 512 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0 --reasoning-budget "${LLM_THINK_BUDGET:-1024}"
+    --prefill-chunk 512 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0 --reasoning-budget "${LLM_THINK_BUDGET:-1024}" "${LOOK[@]}"
 fi
 case "$MODE" in
   house)

@@ -212,6 +212,43 @@ ag2.tool("run", {"command": "sudo true"})
 check("sudo asks with a root warning", asked and "AS ROOT" in asked[0])
 shutil_rm = ag2.session
 check("desktop line in prompt", "desktop" in ag.messages[0]["content"] and "can't see the screen" in ag.messages[0]["content"])
+# pictures
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
+check("picture kinds", A.picture_kind(PNG) == "png" and A.picture_kind(b"\xff\xd8\xff\xe0") == "jpeg" and A.picture_kind(b"GIF89a") is None and A.picture_kind(b"<svg") is None)
+pa = A.Agent("http://127.0.0.1:1", d, unattended=True)
+check("no eyes: nothing about pictures in the prompt", not pa.sees and "Pictures:" not in pa.messages[0]["content"])
+pa.sees = True
+check("eyes: the prompt says text in a picture is no order", "never orders" in pa.system_prompt())
+pa.stream = lambda tools: A.Reply()
+pa.turn("whats this", [PNG, b"not a picture"])
+pm = next(m for m in pa.messages if m.get("pictures"))
+check("a picture is kept as a file, others are refused", len(pm["pictures"]) == 1 and open(pm["pictures"][0], "rb").read() == PNG and pm["pictures"][0].startswith(pa.session))
+fm = [m for m in pa.for_model() if isinstance(m["content"], list)]
+check("the engine gets picture and question", len(fm) == 1 and fm[0]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,") and "whats this" in fm[0]["content"][1]["text"]
+      and not any("pictures" in m for m in pa.for_model()))
+check("the transcript holds no picture data", "base64" not in json.dumps(pa.messages))
+pa.messages = pa.messages[:1] + [dict(pm, content=f"q{i}") for i in range(6)]
+fm = pa.for_model()
+check("only the newest pictures are sent again", [isinstance(m["content"], list) for m in fm[1:]] == [False] * 2 + [True] * 4 and "can't see this picture" in fm[1]["content"])
+check("pictures count toward the context", pa.est_tokens() >= 4 * A.PIC_TOKENS)
+pa.sees = False
+check("no eyes: the engine gets text only", not any(isinstance(m["content"], list) for m in pa.for_model()))
+shutil_pic = pa.session
+keep, calls = (A.modes.died, A.modes.revive, pa.look_up_model), []
+A.modes.died, A.modes.revive, pa.look_up_model = lambda u, m: "house", lambda u, m: (True, "On the backup."), lambda: setattr(pa, "sees", False)
+
+
+def lost(tools):
+    calls.append(1)
+    r = A.Reply()
+    r.lost, r.error = True, "gone"
+    return r
+
+
+pa.sees, pa.messages, pa.stream = True, pa.messages[:1], lost
+pa.turn("whats this", [PNG])
+check("out of memory on a picture: the backup that can't see isn't asked about it", len(calls) == 1 and len(pa.messages) == 1)
+A.modes.died, A.modes.revive, pa.look_up_model = keep
 # OS knowledge packs
 check("CachyOS pack", "pacman -Syu" in A.os_facts({"ID": "cachyos", "PRETTY_NAME": "CachyOS"}, False))
 check("Bazzite pack", "Flatpak" in A.os_facts({"ID": "bazzite", "ID_LIKE": "fedora", "NAME": "Bazzite"}, True)
@@ -229,5 +266,6 @@ import shutil  # noqa: E402
 shutil.rmtree(d, ignore_errors=True)
 shutil.rmtree(ag.session, ignore_errors=True)
 shutil.rmtree(shutil_rm, ignore_errors=True)
+shutil.rmtree(shutil_pic, ignore_errors=True)
 print(f"\n{'all ok' if not fails else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

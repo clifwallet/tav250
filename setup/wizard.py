@@ -9,6 +9,7 @@ It shows what it wants to change and asks first. Only setup/memory-limit runs wi
 import json
 import locale
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -161,7 +162,8 @@ def memory(f):
         say("restart_wait")
         return False
     if state == "manual":
-        say("mem_manual")
+        limit = re.search(r"ttm\.pages_limit=\S*", read("/proc/cmdline")) if f["cmdline_limit"] else None
+        say("mem_limited", limit=limit[0]) if limit else say("mem_manual")
         return False
     say("mem_limit")
     if not yes("go_limit"):

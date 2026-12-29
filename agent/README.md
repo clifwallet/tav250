@@ -25,7 +25,7 @@ The launcher uses `LLAMA_SERVER` if set, else the llama.cpp that `install.sh` do
 `~/.var/app/org.mozilla.firefox/tav250-profile`.
 
 **Engines.** `agent/get-preonstar all` downloads [PreonStar](https://github.com/Trecto34/PreonStar) and its Qwen4 model
-(checksum-checked, about 24 GB); from then on it's the everyday engine, with a 32K tab. Without it, or if it won't start, he
+(checksum-checked, about 24 GB, plus 338 MB for looking at pictures; `TAV250_EYES=0` turns those off); from then on it's the everyday engine, with a 32K tab. Without it, or if it won't start, he
 runs Qwen3.6 on llama.cpp. `TAV250_ENGINE=llama` forces that. Moonshine mode always uses llama.cpp (b12971 or newer)
 and its own model, which `agent/get-moonshine` downloads (24 GB, checksum-checked).
 
@@ -110,3 +110,4 @@ Bazzite support is tested by forcing the pack on CachyOS (`bench/tasks/os1.py`);
 `python3 agent/test_agent.py` runs the offline checks: the read-only command list, the tools, the jail and
 paste handling. It doesn't need a model server.
 `python3 agent/test_safety.py` checks that known tricks still ask first and that the kernel lock holds.
+`python3 agent/test_plain.py` checks the plain words shown under a command (`plain.py`: fixed rules, never the model).

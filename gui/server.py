@@ -7,15 +7,20 @@ Approvals work exactly as in the terminal: every command or file change waits fo
   python3 gui/server.py --url http://127.0.0.1:8088 --cwd ~/projects --port 8250
 """
 import argparse
+import base64
+import binascii
 import ctypes
 import json
 import os
 import random
 import re
 import signal
+import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,7 +32,27 @@ A.TTY = False
 for name in ("DIM", "BOLD", "CYAN", "YEL", "RED", "GRN", "RST", "MAG", "BARKEEP"):
     setattr(A, name, "")
 
+MAX_BODY = 40 << 20      # what the page may send at once
+MAX_PIC = 8 << 20
+PICTURE = re.compile(r"data:image/(?:png|jpeg);base64,([A-Za-z0-9+/=]+)")
 STAT = re.compile(r"^\[(\d+) tok/s.*\]$")
+
+
+def read_pictures(urls):
+    """The page's pictures as bytes, or None if one isn't a PNG or JPEG of a sensible size."""
+    if not isinstance(urls, list) or len(urls) > A.MAX_PICS:
+        return None
+    out = []
+    for u in urls:
+        m = PICTURE.fullmatch(u) if isinstance(u, str) else None
+        try:
+            data = base64.b64decode(m[1], validate=True) if m else b""
+        except binascii.Error:
+            data = b""
+        if not A.picture_kind(data) or len(data) > MAX_PIC:
+            return None
+        out.append(data)
+    return out
 
 
 # ------------------------------------------------------------------ events for the page
@@ -125,11 +150,11 @@ class GuiAgent(A.Agent):
         EV.emit(t="state", s="working", tool=name)
         return super().tool(name, args)
 
-    def run_turn(self, text):
+    def run_turn(self, text, urls=(), pictures=()):
         self.busy, self.stopping = True, False
-        EV.emit(t="user", text=text)
+        EV.emit(t="user", text=text, pics=list(urls))
         try:
-            self.turn(text)
+            self.turn(text, pictures)
         except KeyboardInterrupt:
             sys.stdout.flush()
             EV.emit(t="tool", text="[cut off]")
@@ -158,7 +183,7 @@ class GuiAgent(A.Agent):
                 back, note = A.modes.revive(self.url, mode)
                 if back:
                     self.look_up_model()
-                    EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, problem=None, line=(note + " " if note else "") + "Ready again.")
+                    EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, sees=self.sees, problem=None, line=(note + " " if note else "") + "Ready again.")
                 else:
                     EV.emit(t="error", text=f"I couldn't start the model again ({note}). Close the browser or a game, then reopen me.")
                     return
@@ -176,7 +201,7 @@ class GuiAgent(A.Agent):
             problem = f"The model server is down: {e}. Close the bar and open it again."
         finally:
             self.busy, self.worker = False, None
-            EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, problem=problem,
+            EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, sees=self.sees, problem=problem,
                     line=None if problem else A.MODE_LINES[mode])
 
     def stop(self):
@@ -199,6 +224,53 @@ class GuiAgent(A.Agent):
                 pass
         ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.worker.ident),
                                                    ctypes.py_object(KeyboardInterrupt))
+
+
+# ------------------------------------------------------------------ the Help box: only ever runs on a click
+REPO = os.path.realpath(os.path.join(HERE, ".."))
+SITE = os.environ.get("TAV250_SITE", "https://clifwallet.github.io/tav250")
+REPORT_PAGE = "https://github.com/clifwallet/tav250/issues/new?template=problem.yml"
+HELPING = threading.Lock()  # one at a time
+
+
+def version():
+    """("commit", "date") of this copy, or ("", "")."""
+    try:
+        with open(os.path.join(REPO, "VERSION"), encoding="utf-8") as f:
+            return tuple((f.read().split() + ["", ""])[:2])
+    except OSError:
+        return "", ""
+
+
+def fetch(name, limit=200_000):
+    with urllib.request.urlopen(f"{SITE}/{name}", timeout=20) as r:
+        return r.read(limit).decode()
+
+
+def make_report():
+    """The same report as setup/test-report. It stays on this PC; the page shows it before anything can be shared."""
+    out = os.path.join(A.HOME, "tav250-report.txt")
+    subprocess.run([os.path.join(REPO, "setup", "test-report"), out], stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
+    with open(out, encoding="utf-8", errors="replace") as f:
+        return {"text": A.visible(f.read()[-60_000:])}
+
+
+def look_for_update():
+    have, new = version(), tuple((fetch("version.txt").split() + ["", ""])[:2])
+    if not re.fullmatch(r"[0-9a-f]{6,40}", new[0]) or not re.fullmatch(r"\d{4}-\d\d-\d\d", new[1]):
+        raise ValueError("the site's answer made no sense")
+    return {"have": " ".join(have), "new": " ".join(new), "newer": bool(have[0]) and new[0] != have[0] and new[1] >= have[1]}
+
+
+def update():
+    """Runs the site's installer, the same as the line on the page. It checks the download and keeps models, chats and settings."""
+    with tempfile.TemporaryDirectory() as d:
+        script = os.path.join(d, "get.sh")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(fetch("get.sh"))
+        r = subprocess.run(["bash", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                           errors="replace", timeout=3600, env=dict(os.environ, TAV250_UPDATE="1"))
+    return {"ok": r.returncode == 0, "text": A.visible("\n".join(r.stdout.replace("\r", "\n").strip().splitlines()[-12:])), "have": " ".join(version())}
 
 
 AGENT = None
@@ -256,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/fonts/") and re.fullmatch(r"/fonts/[A-Za-z0-9_.\-\[\],]+\.ttf", path):
             return self.file(path[1:], "font/ttf")
         if path == "/api/info":
-            return self.send(200, {"model": AGENT.label(), "mode": AGENT.mode, "ctx": AGENT.n_ctx, "cwd": AGENT.cwd.replace(A.HOME, "~", 1),
+            return self.send(200, {"model": AGENT.label(), "mode": AGENT.mode, "ctx": AGENT.n_ctx, "sees": AGENT.sees, "cwd": AGENT.cwd.replace(A.HOME, "~", 1),
                                    "greeting": random.choice(GREETINGS), "jail": AGENT.jail, "moonshine": A.modes.missing("moonshine") is None})
         if path == "/api/events":
             return self.events()
@@ -289,10 +361,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= n <= MAX_BODY:
+            return None
         try:
-            return json.loads(self.rfile.read(n) or b"{}")
-        except json.JSONDecodeError:
+            d = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
             return {}
+        return d if isinstance(d, dict) else {}
 
     def do_POST(self):
         # Only the page on this machine may drive the agent: same-origin requests from 127.0.0.1 only.
@@ -302,13 +377,21 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin != f"http://127.0.0.1:{self.server.server_port}":
             return self.send(403, {"error": "wrong origin"})
         d = self.body()
+        if d is None:
+            self.close_connection = True
+            return self.send(413, {"error": "too big"})
         if self.path == "/api/send":
-            text = (d.get("text") or "").strip()
-            if not text:
+            text, urls = (d.get("text") or "").strip(), d.get("pics") or []
+            if not text and not urls:
                 return self.send(400, {"error": "empty"})
             if AGENT.busy:
                 return self.send(409, {"error": "busy"})
-            AGENT.worker = threading.Thread(target=AGENT.run_turn, args=(text,), daemon=True)
+            pictures = read_pictures(urls)
+            if pictures is None:
+                return self.send(415, {"error": "not a picture I can open"})
+            if pictures and not AGENT.sees:
+                return self.send(422, {"error": "this model can't see"})
+            AGENT.worker = threading.Thread(target=AGENT.run_turn, args=(text or "What's in this picture?", urls, pictures), daemon=True)
             AGENT.busy = True
             AGENT.worker.start()
             return self.send(200, {"ok": True})
@@ -334,6 +417,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(409, {"error": "busy"})
             AGENT.busy = True
             threading.Thread(target=AGENT.run_switch, args=(mode,), daemon=True).start()
+            return self.send(200, {"ok": True})
+        if self.path in ("/api/report", "/api/version", "/api/update"):
+            if self.path != "/api/report" and os.environ.get("BC250_OFFLINE") == "1":
+                return self.send(409, {"error": "the internet is turned off (BC250_OFFLINE=1)"})
+            if self.path == "/api/update" and AGENT.busy or not HELPING.acquire(blocking=False):
+                return self.send(409, {"error": "busy, try again in a moment"})
+            try:
+                return self.send(200, {"/api/report": make_report, "/api/version": look_for_update, "/api/update": update}[self.path]())
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                return self.send(502, {"error": f"{type(e).__name__}: {e}"})
+            finally:
+                HELPING.release()
+        if self.path == "/api/report-page":  # in the user's own browser, where they're signed in
+            subprocess.Popen(["xdg-open", REPORT_PAGE], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             return self.send(200, {"ok": True})
         if self.path == "/api/quit":
             self.send(200, {"ok": True})

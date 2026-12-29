@@ -127,6 +127,7 @@ fi
 say "PreonStar and Qwen4 (recommended: faster and scored higher here; 24 GB download)"
 if [ -x "$HOME/.local/share/tav250/preonstar/p36-server" ] && [ -f "$HOME/models/qwen4-preonstar/bcq.json" ]; then
   echo "Have both already."
+  agent/get-preonstar eyes || echo "He works without them. Later: $REPO/agent/get-preonstar eyes"
 elif [[ " ${TAV250_GET:-} " == *" other "* ]]; then
   echo "Left out: this one is made for the BC-250."
 elif ask "Download them now, checksum-checked?" preon; then
@@ -165,7 +166,7 @@ else
 fi
 
 say "Offline tests"
-for t in "agent:tools" "agent:safety" "agent:revive" "agent:launch" "profiles:profile" "setup:setup"; do
+for t in "agent:tools" "agent:safety" "agent:plain" "agent:revive" "agent:launch" "profiles:profile" "setup:setup"; do
   f=${t%%:*}/test_${t##*:}.py; [ "$t" = agent:tools ] && f=agent/test_agent.py
   printf '%s: %s\n' "${t##*:}" "$(python3 "$f" 2>/dev/null | tail -1)"
 done

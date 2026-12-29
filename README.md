@@ -20,6 +20,8 @@ Two ways in, same agent and same safety checks underneath:
   closes the bar and frees the GPU.
 - **The terminal** (`tav250`): the same bar as text art.
 
+In the window you can drop, paste or pick up to four pictures and ask about them (main model only).
+
 <p align="center"><img src="docs/screenshot.png" width="480" alt="The terminal version: a bar scene banner, then M.O.E. checks llama-server --help and says a made-up option doesn't exist"></p>
 
 **Based on PreonStar by Trecto (Adan de Oliveira): https://github.com/Trecto34/PreonStar.** BCQ quant format and
@@ -81,9 +83,12 @@ often), n-gram speculation (slower), and a draft model (10% faster but 1.7 GiB o
 ## Install
 
 ```bash
-tar xzf tav250-alpha.tar.gz -C ~ && cd ~/tav250
-./setup/wizard.py   # step by step, in English, Português (Brasil) or Español
+curl -fsSL https://clifwallet.github.io/tav250/get.sh | bash
 ```
+
+That downloads Tav250, checks that it arrived unchanged, unpacks it into `~/tav250` without admin rights and starts the setup
+wizard (English, Português (Brasil) or Español). `tools/get.sh` is the script. After a restart, or to update, paste the same line;
+the window also has **Help > Look for an update**. By hand: unpack `tav250-alpha.tar.gz` in your home folder and run `./setup/wizard.py`.
 
 The wizard looks at your PC first, shows each change and asks before making it:
 - **Memory:** Tav's main model needs the 512 MB VRAM setting and a 14 GiB limit for borrowed memory. The wizard can set the limit

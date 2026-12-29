@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Get PreonStar (the faster engine) and its Qwen4 model, both pinned and checksum-checked. Home folder only, no sudo.
-# Usage: get-preonstar engine | model | all      Run it again any time: it resumes and skips what's already right.
+# Usage: get-preonstar engine | model | eyes | all      Run it again any time: it resumes and skips what's already right.
 # PreonStar is by Trecto (Adan de Oliveira), AGPL-3.0: https://github.com/Trecto34/PreonStar. It's downloaded from there.
 set -euo pipefail
 TAG=v2026.12.27
@@ -9,6 +9,8 @@ MODEL=Trecto/Qwen4-35B-A3B-BCQ
 REV=bf64bc8bd5350d4eaad87b8c69aa869d547c1533
 D=${TAV250_PREON:-$HOME/.local/share/tav250/preonstar}
 M=${TAV250_PREON_MODEL:-$HOME/models/qwen4-preonstar}
+EYES=vision/mmproj-Qwen4-35B-A3B-q6r.safetensors   # what he sees pictures with
+EYES_SHA=a4d35b0778cd23e2e18a94a17040409d5acb74f313c9dcfc66cd681d7fe7f4f9
 
 engine() {
   [ -x "$D/p36-server" ] && { echo "Have PreonStar: $(head -1 "$D/VERSION" 2>/dev/null)"; return; }
@@ -32,7 +34,7 @@ import json, sys
 files = json.load(sys.stdin)["siblings"]
 for s in sorted(files, key=lambda s: (s["rfilename"] == "bcq.json", s["rfilename"])):  # the index last: it marks a complete model
     n = s["rfilename"]
-    if n.startswith(("vision/", ".", "/")) or "q8_0" in n or ".." in n:  # pictures and the bigger build: not used
+    if n.startswith(("vision/", ".", "/")) or "q8_0" in n or ".." in n:  # the eyes come separately; the bigger build is not used
         continue
     print((s.get("lfs") or {}).get("sha256") or "-", s.get("size") or 0, n)') || { echo "Couldn't get the file list."; return 1; }
   free=$(df --output=avail -k "$M" | tail -1); free=$((free + $(du -sk "$M" | cut -f1)))
@@ -57,9 +59,20 @@ for s in sorted(files, key=lambda s: (s["rfilename"] == "bcq.json", s["rfilename
   echo "The model is in $M"
 }
 
+eyes() {  # 338 MB. Without it he works as before, he just can't look at pictures.
+  [ -f "$M/$EYES" ] && echo "$EYES_SHA  $M/$EYES" | sha256sum -c --status && { echo "Have his eyes for pictures."; return; }
+  mkdir -p "$M/vision"
+  echo "His eyes for pictures (338 MB)"
+  curl -fL --progress-bar --http1.1 --retry 5 -C - -o "$M/$EYES.part" "https://huggingface.co/$MODEL/resolve/$REV/$EYES" || { echo "That didn't finish. Run this again."; return 1; }
+  echo "$EYES_SHA  $M/$EYES.part" | sha256sum -c --quiet || { echo "BAD download. Run this again."; rm -f "$M/$EYES.part"; return 1; }
+  mv "$M/$EYES.part" "$M/$EYES"
+  echo "He can look at pictures now."
+}
+
 case "${1:-}" in
   engine) engine ;;
   model) model ;;
-  all) engine; model ;;
+  eyes) eyes ;;
+  all) engine; model; eyes ;;
   *) sed -n 2,4p "$0"; exit 2 ;;
 esac
