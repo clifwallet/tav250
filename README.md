@@ -177,4 +177,5 @@ Working on the author's board, on CachyOS and on Bazzite 45. Nobody else has tes
 
 MIT, see [LICENSE](LICENSE). The fonts in `gui/fonts/` (Bangers, Patrick Hand, Fredoka) are under the SIL Open
 Font License; their license files are next to them. M.O.E. and the bar are original artwork drawn for this project.
-The models (Qwen4-35B-A3B and Qwen3.6-35B-A3B, Apache-2.0), PreonStar (AGPL-3.0) and llama.cpp (MIT) are downloaded separately under their own licenses.
+The models (Apache-2.0), PreonStar (AGPL-3.0) and llama.cpp (MIT) are downloaded separately under their own licenses.
+Everyone whose work he uses, with links and licenses: [CREDITS.md](CREDITS.md).
