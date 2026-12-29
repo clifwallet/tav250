@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Run a model server so it can't take the desktop down: guarded [--floor MiB] [--need MiB] [--slim MiB ARGS] CMD...
+- The kernel is told to pick this process first if memory runs out, and it is stopped earlier than that if available
+  memory stays under the floor (default 600 MiB, checked 10 times a second).
+- --need: what the model takes. If that won't fit, it isn't started at all (exit 75), so nobody waits for a load that fails.
+- --slim: a smaller way to run the same model, used when only that fits: what it takes, and the arguments to add.
+- Short of memory, it first asks Linux to move what idle programs aren't using into compressed swap (only this user's own
+  desktop programs, no admin rights; they keep running). Off with TAV250_SQUEEZE=0.
+- TAV250_OWNER=PID: when that program is gone, however it ended, the model stops too."""
+import ctypes, os, signal, subprocess, sys, threading, time
+
+args, floor, need, slim, slim_args = sys.argv[1:], 600, 0, 0, []
+while args[:1] in (["--floor"], ["--need"], ["--slim"]):
+    if args[0] == "--floor":
+        floor = int(args[1])
+    elif args[0] == "--need":
+        need = int(args[1])
+    else:
+        slim, slim_args, args = int(args[1]), args[2].split(), args[1:]
+    args = args[2:]
+if need:  # from here on: what has to be free before the start
+    room = floor + 50 + (300 if os.environ.get("TAV250_WINDOW") else 0)  # the cartoon window opens after the model
+    need, slim = need + room, slim + room if slim else 0
+SLICES = os.environ.get("TAV250_SLICES") or "/sys/fs/cgroup/user.slice/user-{0}.slice/user@{0}.service".format(os.getuid())
+
+
+def say(text):
+    print("guarded: " + text, file=sys.stderr, flush=True)
+
+
+def child():
+    with open("/proc/self/oom_score_adj", "w") as f:
+        f.write("1000")
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # if this guard dies, so does the model
+
+
+def available():
+    with open("/proc/meminfo") as f:
+        return next(int(ln.split()[1]) for ln in f if ln.startswith("MemAvailable")) >> 10
+
+
+def swap_free():
+    with open("/proc/meminfo") as f:
+        return next(int(ln.split()[1]) for ln in f if ln.startswith("SwapFree")) >> 10
+
+
+def squeeze(mib):
+    """Move up to this much idle program memory into swap, a little at a time so the desktop stays smooth."""
+    if os.environ.get("TAV250_SQUEEZE") == "0" or swap_free() < 1024:
+        return
+    left = min(mib, 2000)
+    for name in ("background", "app", "session"):
+        misses = 0
+        while left > 0 and misses < 3:
+            try:
+                fd = os.open(f"{SLICES}/{name}.slice/memory.reclaim", os.O_WRONLY)
+                try:
+                    os.write(fd, b"64M swappiness=max")  # max: program memory only, never the file cache
+                finally:
+                    os.close(fd)
+            except FileNotFoundError:  # this system has no such switch
+                break
+            except OSError:  # it found less than 64 MiB this time; it may still have moved some
+                misses += 1
+                continue
+            left -= 64
+
+
+def started(pid):
+    """When a process started, so a new one with the same number isn't mistaken for it. None if it's gone."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            p = f.read().rsplit(")", 1)[1].split()
+        return None if p[0] in "ZX" else p[19]
+    except (OSError, IndexError):
+        return None
+
+
+owner = os.environ.get("TAV250_OWNER", "")
+born = started(owner) if owner.isdigit() else None
+if owner.isdigit() and not born:
+    say("Tav is gone, so the model isn't started")
+    sys.exit(0)
+if need and available() < need:
+    before = have = available()
+    dry = 0
+    for _ in range(5):  # right after a login one round isn't enough: programs are still settling (2026-12-28)
+        squeeze((need - have) * 2)
+        time.sleep(0.7)
+        dry = dry + 1 if available() < have + 15 else 0
+        have = available()
+        if have >= need or dry == 2:
+            break
+    say(f"memory was tight: idle programs moved to compressed memory, {before} -> {have} MiB available")
+    if slim and slim <= have < need:
+        say("using the smaller settings: " + " ".join(slim_args))
+        args += slim_args
+    elif have < need:
+        say(f"not enough free memory for this model ({have} MiB free, it needs {slim or need})")
+        sys.exit(75)
+
+p = subprocess.Popen(args, preexec_fn=child)
+for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    if signal.getsignal(s) != signal.SIG_IGN:  # Ctrl-C in the terminal is meant for the agent, not the model
+        signal.signal(s, lambda *_: p.terminate())
+low, least, n, last, helper = 0, available(), 0, 0.0, None
+while p.poll() is None:
+    m = available()
+    least = min(least, m)
+    low = low + 1 if m < floor else 0
+    if m < floor + 200 and time.time() - last > 5 and not (helper and helper.is_alive()):
+        last = time.time()
+        helper = threading.Thread(target=squeeze, args=(500,), daemon=True)
+        helper.start()
+    # Under the floor it gets 0.3 s, or 2 s while memory is being freed and it isn't far under.
+    if low >= (20 if helper and helper.is_alive() and m > floor - 200 else 3):
+        say(f"only {m} MiB of memory left (floor {floor}); stopping the model")
+        p.kill()
+        p.wait()
+        sys.exit(75)
+    n += 1
+    if born and n % 10 == 0 and started(owner) != born:
+        say("Tav is gone, so the model stops too")
+        born = None
+        p.terminate()
+        try:
+            p.wait(15)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    time.sleep(0.1)
+say(f"lowest available memory {least} MiB")
+sys.exit(p.returncode if p.returncode >= 0 else 128 - p.returncode)

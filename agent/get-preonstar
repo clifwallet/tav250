@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Get PreonStar (the faster engine) and its Qwen4 model, both pinned and checksum-checked. Home folder only, no sudo.
+# Usage: get-preonstar engine | model | all      Run it again any time: it resumes and skips what's already right.
+# PreonStar is by Trecto (Adan de Oliveira), AGPL-3.0: https://github.com/Trecto34/PreonStar. It's downloaded from there.
+set -euo pipefail
+TAG=v2026.12.27
+SHA=2b68e46482293b7349a3e9b7279ea9998c81a19d448387364839fea96248037e
+MODEL=Trecto/Qwen4-35B-A3B-BCQ
+REV=bf64bc8bd5350d4eaad87b8c69aa869d547c1533
+D=${TAV250_PREON:-$HOME/.local/share/tav250/preonstar}
+M=${TAV250_PREON_MODEL:-$HOME/models/qwen4-preonstar}
+
+engine() {
+  [ -x "$D/p36-server" ] && { echo "Have PreonStar: $(head -1 "$D/VERSION" 2>/dev/null)"; return; }
+  grep -qw avx2 /proc/cpuinfo || { echo "This CPU has no AVX2, so PreonStar's build won't run here."; return 1; }
+  local t n=preonstar-$TAG-linux-x86_64
+  t=$(mktemp -d); trap "rm -rf '$t'" EXIT
+  curl -fL --progress-bar --retry 3 -o "$t/p.tgz" "https://github.com/Trecto34/PreonStar/releases/download/$TAG/$n.tar.gz"
+  echo "$SHA  $t/p.tgz" | sha256sum -c --quiet || { echo "BAD checksum, nothing installed."; return 1; }
+  tar xzf "$t/p.tgz" -C "$t"
+  "$t/$n/p36-server" --version >/dev/null || { echo "PreonStar doesn't run on this system, nothing installed."; return 1; }
+  echo "PreonStar $TAG, official build from https://github.com/Trecto34/PreonStar, AGPL-3.0" >"$t/$n/VERSION"
+  mkdir -p "$(dirname "$D")"; mv "$t/$n" "$D"
+  echo "PreonStar is in $D"
+}
+
+model() {
+  mkdir -p "$M"
+  local free need=26000000 list
+  list=$(curl -sf -m 60 "https://huggingface.co/api/models/$MODEL/revision/$REV?blobs=true" | python3 -I -c '
+import json, sys
+files = json.load(sys.stdin)["siblings"]
+for s in sorted(files, key=lambda s: (s["rfilename"] == "bcq.json", s["rfilename"])):  # the index last: it marks a complete model
+    n = s["rfilename"]
+    if n.startswith(("vision/", ".", "/")) or "q8_0" in n or ".." in n:  # pictures and the bigger build: not used
+        continue
+    print((s.get("lfs") or {}).get("sha256") or "-", s.get("size") or 0, n)') || { echo "Couldn't get the file list."; return 1; }
+  free=$(df --output=avail -k "$M" | tail -1); free=$((free + $(du -sk "$M" | cut -f1)))
+  [ "$free" -gt "$need" ] || { echo "Not enough disk space: the model needs about 25 GB."; return 1; }
+  local sha size n try i=0 total
+  total=$(wc -l <<<"$list")
+  while read -r sha size n; do
+    i=$((i + 1))
+    mkdir -p "$M/$(dirname "$n")"
+    [ -f "$M/$n" ] && [ "$(stat -c %s "$M/$n")" = "$size" ] && { [ "$sha" = - ] || echo "$sha  $M/$n" | sha256sum -c --status; } && continue
+    rm -f "$M/$n"
+    echo "File $i of $total: $n ($((size / 1048576)) MB)"
+    for try in 1 2 3 4 5 6 7 8; do
+      curl -fL --progress-bar --http1.1 --retry 5 -C - -o "$M/$n.part" "https://huggingface.co/$MODEL/resolve/$REV/$n" && break
+      sleep 3
+    done
+    [ "$(stat -c %s "$M/$n.part" 2>/dev/null)" = "$size" ] && { [ "$sha" = - ] || echo "$sha  $M/$n.part" | sha256sum -c --quiet; } ||
+      { echo "BAD download: $n. Run this again."; rm -f "$M/$n.part"; return 1; }
+    mv "$M/$n.part" "$M/$n"
+  done <<<"$list"
+  [ -f "$M/bcq.json" ] || { echo "The model's index file is missing. Run this again."; return 1; }
+  echo "The model is in $M"
+}
+
+case "${1:-}" in
+  engine) engine ;;
+  model) model ;;
+  all) engine; model ;;
+  *) sed -n 2,4p "$0"; exit 2 ;;
+esac

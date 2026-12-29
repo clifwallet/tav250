@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Swap the BC-250 between a Game and an AI profile, without a password.
+
+  bc250-profile            small window with two buttons
+  bc250-profile game       your normal clocks, exactly as set in Control Center; closes Tav's model if you agree
+  bc250-profile ai         the clock range that gave the best AI speed per watt when measured on a BC-250
+  bc250-profile status     what's set now
+  bc250-profile auto on|off    let Tav switch to AI when he opens and back to Game when he closes (on unless you turn it off)
+  bc250-profile set-ai MIN MAX   change the AI range (MHz); it can never go above your normal maximum
+
+Only the GPU clock range changes, live, through the cyan-skillfish-governor-smu service. Nothing is written to its config,
+so a restart always brings your normal settings back. Voltages, fans, compute units and the memory split are never touched.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+BUS = "com.cyanskillfish.Governor"
+OBJ = "/com/cyanskillfish/Governor"
+CONFIG = os.environ.get("BC250_GOVERNOR_CONFIG", "/etc/cyan-skillfish-governor-smu/config.toml")
+SAVED = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tav250", "profiles.json")
+AI_DEFAULT = (1000, 1900)  # measured 2026-12-28: writes as fast as at 2100 MHz for 14% less power
+FLOOR, CEILING = 500, 2230
+
+
+class Problem(Exception):
+    pass
+
+
+def bus(*args):
+    try:
+        r = subprocess.run(["busctl", "--system", *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Problem(f"can't talk to the governor: {e}") from None
+    if r.returncode:
+        raise Problem("the GPU governor isn't answering. This needs cyan-skillfish-governor-smu with [dbus] enabled = true "
+                      f"({r.stderr.strip()[:120]})")
+    return r.stdout.strip()
+
+
+def now():
+    get = lambda p: int(bus("get-property", BUS, OBJ + "/Range/Current", BUS + ".Range", p).split()[1])  # noqa: E731
+    return get("Min"), get("Max")
+
+
+def normal():
+    """The user's own range, from the governor's config file. That is the Game profile."""
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            text = re.sub(r"#.*", "", f.read())
+    except OSError as e:
+        raise Problem(f"can't read your normal settings: {e}") from None
+    sec = re.search(r"^\[frequency-range\]\s*$(.*?)(?=^\s*\[|\Z)", text, re.S | re.M)
+    val = {k: int(v.replace("_", "")) for k, v in re.findall(r"^\s*(min|max)\s*=\s*([\d_]+)", sec[1] if sec else "", re.M)}
+    points = [int(v.replace("_", "")) for v in re.findall(r"^\s*frequency\s*=\s*([\d_]+)", text, re.M)]
+    lo, hi = val.get("min") or min(points or [0]), val.get("max") or max(points or [0])
+    if not FLOOR <= lo <= hi <= max(points or [0]):
+        raise Problem(f"your normal range ({lo} to {hi} MHz) doesn't look right in {CONFIG}, so nothing was changed")
+    return lo, hi
+
+
+def saved():
+    try:
+        with open(SAVED, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(**k):
+    os.makedirs(os.path.dirname(SAVED), exist_ok=True)
+    d = {**saved(), **k}
+    with open(SAVED, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+
+
+def tav(opens):
+    """Tav opened or closed. Only swaps Game and AI for each other: a range you chose yourself is left alone."""
+    if saved().get("auto", True) and current_name() == ("game" if opens else "ai"):
+        print(use("ai" if opens else "game"))
+
+
+def ai():
+    try:
+        lo, hi = (int(x) for x in saved()["ai"])
+    except (ValueError, KeyError, TypeError):
+        lo, hi = AI_DEFAULT
+    nlo, nhi = normal()
+    hi = min(hi, nhi, CEILING)  # never faster than the user already runs it
+    return min(max(lo, FLOOR, min(nlo, hi)), hi), hi
+
+
+def apply(lo, hi):
+    if not (FLOOR <= lo <= hi <= CEILING):  # 0 means "no limit" to the governor, so it must never get through
+        raise Problem(f"{lo} to {hi} MHz is outside the safe range, so nothing was changed")
+    bus("call", BUS, OBJ, BUS + ".PerformanceMode", "SetRange", "uu", str(lo), str(hi))
+    if now() != (lo, hi):
+        raise Problem(f"the governor kept {now()} instead of {(lo, hi)}")
+
+
+def model_running():
+    r = subprocess.run(["pgrep", "-x", "p36-server|llama-server|llama-cli"], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
+def close_tav():
+    """Stop only the model server that Tav itself started."""
+    try:
+        with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "tav250-server")) as f:
+            pid = int(f.read().split()[0])
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"guarded" not in f.read():
+                return False
+        os.kill(pid, 15)
+        return True
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def current_name():
+    n = now()
+    return "game" if n == normal() else "ai" if n == ai() else "custom"
+
+
+def use(name):
+    apply(*(normal() if name == "game" else ai()))
+    return describe()
+
+
+def describe():
+    lo, hi = now()
+    name = {"game": "Game profile (your normal settings)", "ai": "AI profile", "custom": "Custom range"}[current_name()]
+    return f"{name}: GPU {lo} to {hi} MHz"
+
+
+def window():
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+    css = Gtk.CssProvider()
+    css.load_from_data(b"""
+      window { background: #1b1f27; } label { color: #e8ecf3; } .small { color: #9aa6b8; font-size: 13px; }
+      button.big { background: #2a303c; color: #e8ecf3; border: 2px solid #3b4454; border-radius: 14px; padding: 18px 30px;
+                   font-size: 20px; font-weight: bold; box-shadow: none; text-shadow: none; }
+      button.big:hover { background: #343c4b; } button.on { border-color: #4fd1a5; background: #21463b; }""")
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    w = Gtk.Window(title="BC-250 Profile")
+    w.set_default_size(430, 210)
+    w.set_resizable(False)
+    w.set_border_width(20)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+    row = Gtk.Box(spacing=14, homogeneous=True)
+    status, hint = Gtk.Label(), Gtk.Label()
+    for lab in (status, hint):
+        lab.set_line_wrap(True)
+        lab.set_max_width_chars(48)
+    hint.get_style_context().add_class("small")
+    buttons = {}
+
+    trouble = [None, None]  # a message, and the range it was about: it stays until the range changes
+
+    def refresh(problem=None):
+        try:
+            name = current_name()
+            if problem:
+                trouble[:] = [problem, now()]
+            elif trouble[0] and trouble[1] != now():
+                trouble[:] = [None, None]
+            status.set_text(trouble[0] or describe())
+        except Problem as e:
+            name = ""
+            status.set_text(str(e))
+        for k, b in buttons.items():
+            (b.get_style_context().add_class if k == name else b.get_style_context().remove_class)("on")
+        hint.set_text("Tav is open. Games need its memory, so close it before you play." if model_running() else
+                      "Your normal settings come back by themselves after a restart.")
+        return True
+
+    def click(_b, name):
+        problem, trouble[:] = None, [None, None]
+        try:
+            use(name)
+            if name == "game" and model_running():
+                d = Gtk.MessageDialog(transient_for=w, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.YES_NO,
+                                      text="Close Tav's model now?")
+                d.format_secondary_text("It's using about 12 GB of memory, and games need that.")
+                yes = d.run() == Gtk.ResponseType.YES
+                d.destroy()
+                if yes and not close_tav():
+                    problem = "Game profile is on. Please close the AI program yourself; I didn't start it."
+        except Problem as e:
+            problem = str(e)
+        refresh(problem)
+    for key, label in (("game", "Game"), ("ai", "AI")):
+        buttons[key] = Gtk.Button(label=label)
+        buttons[key].get_style_context().add_class("big")
+        buttons[key].connect("clicked", click, key)
+        row.pack_start(buttons[key], True, True, 0)
+    for x in (row, status, hint):
+        box.pack_start(x, False, False, 0)
+    w.add(box)
+    w.connect("destroy", Gtk.main_quit)
+    refresh()
+    GLib.timeout_add(1500, refresh)  # Tav, or another window, can switch it too
+    w.show_all()
+    Gtk.main()
+
+
+def main():
+    a = sys.argv[1:]
+    try:
+        if not a:
+            window()
+        elif a[0] in ("game", "ai"):
+            print(use(a[0]))
+            if a[0] == "game" and model_running():
+                print("Tav's model is still loaded (about 12 GB). Close it before you play.")
+        elif a[0] == "status":
+            print(describe())
+            print("Game: {} to {} MHz (your normal settings)".format(*normal()))
+            print("AI:   {} to {} MHz".format(*ai()))
+        elif a in (["tav-opens"], ["tav-closes"]):
+            tav(a[0] == "tav-opens")
+        elif a in (["auto", "on"], ["auto", "off"]):
+            save(auto=a[1] == "on")
+            print("Tav switches to AI by himself: " + a[1])
+        elif a[0] == "set-ai" and len(a) == 3:
+            lo, hi = int(a[1]), int(a[2])
+            if not FLOOR <= lo <= hi <= normal()[1]:
+                raise Problem(f"use {FLOOR} to {normal()[1]} MHz")
+            save(ai=[lo, hi])
+            print(f"AI profile saved: {lo} to {hi} MHz")
+        else:
+            print(__doc__)
+            return 2
+    except (Problem, ValueError) as e:
+        print(f"Not changed: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

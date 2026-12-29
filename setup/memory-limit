@@ -1,0 +1,119 @@
+#!/usr/bin/python3 -I
+"""The one part of setup that needs admin rights: how much memory the GPU may borrow (ttm.pages_limit = 14 GiB).
+
+  memory-limit set | undo | show
+
+Nothing here takes a value, a path or a command from outside. It never edits a file it didn't make:
+  Bazzite and other rpm-ostree systems   one kernel argument, through rpm-ostree (an older value is kept and put back)
+  Arch, CachyOS and family               one file of its own, /etc/modprobe.d/tav250-memory.conf, then the boot image is rebuilt
+Overclocks, voltages, fans, cores and compute units are never touched. It takes effect after a restart.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = ""  # the checks point this at a pretend system
+PAGES = 14 * 262144  # 14 GiB in 4 KiB pages
+CONF, SAVED = "/etc/modprobe.d/tav250-memory.conf", "/etc/tav250-memory.before"
+ARG = re.compile(r"ttm\.pages_limit=\S+")
+TEXT = f"# Added by M.O.E.'S Tav250 setup: the GPU may use up to 14 GiB. Undo: setup/wizard.py --undo\noptions ttm pages_limit={PAGES}\n"
+
+
+def run(*cmd):
+    env = {"PATH": "/usr/bin:/usr/sbin:/bin:/sbin", "LANG": "C.UTF-8"}
+    return subprocess.run(cmd, check=True, env=env, stdout=subprocess.PIPE, text=True).stdout
+
+
+def read(p):
+    try:
+        with open(ROOT + p, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def write(p, text):
+    with open(ROOT + p + ".new", "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(ROOT + p + ".new", 0o644)
+    os.replace(ROOT + p + ".new", ROOT + p)
+
+
+def kind():
+    if os.path.exists(ROOT + "/run/ostree-booted"):
+        return "ostree" if shutil.which("rpm-ostree") else ""
+    return "arch" if rebuild_command() else ""
+
+
+def rebuild_command():
+    if shutil.which("limine-mkinitcpio"):
+        return ["limine-mkinitcpio"]
+    return ["mkinitcpio", "-P"] if shutil.which("mkinitcpio") else None
+
+
+def is_bc250():
+    base = ROOT + "/sys/bus/pci/devices"
+    for d in os.listdir(base) if os.path.isdir(base) else []:
+        rel = f"/sys/bus/pci/devices/{d}/"
+        if read(rel + "vendor").strip() == "0x1002" and read(rel + "device").strip() == "0x13fe":
+            return True
+    return False
+
+
+def set_limit():
+    if not is_bc250():
+        sys.exit("This isn't a BC-250, so nothing was changed.")
+    k = kind()
+    if k == "ostree":
+        old = ARG.findall(run("rpm-ostree", "kargs"))
+        if old == [f"ttm.pages_limit={PAGES}"]:
+            return print("already set")
+        if not os.path.exists(ROOT + SAVED):
+            write(SAVED, "\n".join(old) + "\n")
+        run("rpm-ostree", "kargs", *[f"--delete-if-present={a}" for a in old], f"--append-if-missing=ttm.pages_limit={PAGES}")
+    elif k == "arch":
+        if ARG.search(read("/proc/cmdline")):
+            sys.exit("Your boot settings already have a ttm.pages_limit, which would win over this one. Nothing was changed.")
+        if read(CONF) == TEXT:
+            return print("already set")
+        write(CONF, TEXT)
+        try:
+            run(*rebuild_command())
+        except (OSError, subprocess.CalledProcessError):
+            os.unlink(ROOT + CONF)  # leave no half-done change behind
+            subprocess.run(rebuild_command(), check=False)
+            sys.exit("The boot image couldn't be rebuilt, so the change was taken back.")
+    else:
+        sys.exit(f"This system isn't supported yet. Add this to your kernel command line yourself: ttm.pages_limit={PAGES}")
+    print("set; restart to use it")
+
+
+def undo():
+    if kind() == "ostree":
+        if not os.path.exists(ROOT + SAVED):
+            return print("nothing to undo")
+        old = ARG.findall(read(SAVED))
+        run("rpm-ostree", "kargs", f"--delete-if-present=ttm.pages_limit={PAGES}", *[f"--append-if-missing={a}" for a in old])
+        os.unlink(ROOT + SAVED)
+    else:
+        if read(CONF) != TEXT:
+            return print("nothing to undo" if not read(CONF) else f"{CONF} was changed by someone else; left alone")
+        os.unlink(ROOT + CONF)
+        run(*rebuild_command())
+    print("undone; restart to finish")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in (["set"], ["undo"], ["show"]):
+        sys.exit(__doc__)
+    if sys.argv[1] == "show":
+        print("ours" if read(CONF) == TEXT or os.path.exists(SAVED) else "not set by Tav250")
+    elif os.geteuid() != 0:
+        sys.exit("This part needs admin rights.")
+    else:
+        os.umask(0o022)
+        {"set": set_limit, "undo": undo}[sys.argv[1]]()

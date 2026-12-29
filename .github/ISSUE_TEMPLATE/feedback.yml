@@ -1,0 +1,11 @@
+name: How it went, or an idea
+description: It worked, it half worked, or you'd like him to do something new.
+labels: [feedback]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: "How did it go?", description: "What was good, what was annoying, what's missing? This is public."}
+    validations: {required: true}
+  - type: input
+    id: board
+    attributes: {label: Your setup, description: "If you like: system, number of compute units, cooling, tokens per second."}

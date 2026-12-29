@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+bench/results/*-server.log
+bench/results/baseline.log
+bench/results/*.log

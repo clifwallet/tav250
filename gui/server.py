@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""M.O.E.'S Tav250, cartoon window: serves gui/index.html on 127.0.0.1 and drives the same Agent as the terminal.
+
+Standard library only. The page talks to this server; this server talks to llama-server. Nothing leaves the board.
+Approvals work exactly as in the terminal: every command or file change waits for a click on Run it / Don't.
+
+  python3 gui/server.py --url http://127.0.0.1:8088 --cwd ~/projects --port 8250
+"""
+import argparse
+import ctypes
+import json
+import os
+import random
+import re
+import signal
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "agent"))
+import bc250_agent as A  # noqa: E402
+
+# The page does its own styling: no terminal colors or labels in the text we forward.
+A.TTY = False
+for name in ("DIM", "BOLD", "CYAN", "YEL", "RED", "GRN", "RST", "MAG", "BARKEEP"):
+    setattr(A, name, "")
+
+STAT = re.compile(r"^\[(\d+) tok/s.*\]$")
+
+
+# ------------------------------------------------------------------ events for the page
+class Events:
+    """Everything that happened, in order. The page replays it on (re)connect, so a reload keeps the tab."""
+
+    def __init__(self):
+        self.items, self.cond = [], threading.Condition()
+
+    def emit(self, **ev):
+        with self.cond:
+            ev["n"] = len(self.items)
+            self.items.append(ev)
+            self.cond.notify_all()
+
+    def since(self, n, timeout=15):
+        with self.cond:
+            if n >= len(self.items):
+                self.cond.wait(timeout)
+            return self.items[n:]
+
+
+EV = Events()
+
+
+class Out:
+    """Stands in for stdout while the agent works. Reply text streams as 'say'; everything else the agent
+    prints (commands, diffs, notes, the status line) arrives as whole lines of 'tool' text."""
+
+    def __init__(self, agent):
+        self.agent, self.line = agent, ""
+
+    def write(self, s):
+        if not s:
+            return 0
+        if self.agent.phase == "reply":
+            EV.emit(t="say", text=s)
+            return len(s)
+        self.line += s
+        while "\n" in self.line:
+            ln, self.line = self.line.split("\n", 1)
+            self.emit_line(ln)
+        return len(s)
+
+    def emit_line(self, ln):
+        ln = ln.replace("\r", "").replace("\033[K", "")
+        if not ln.strip():
+            return
+        m = STAT.match(ln.strip())
+        if m:
+            EV.emit(t="stat", text=ln.strip()[1:-1])
+        else:
+            EV.emit(t="tool", text=ln)
+
+    def flush(self):
+        if self.agent.phase != "reply" and self.line:
+            self.emit_line(self.line)
+            self.line = ""
+
+    def isatty(self):
+        return False
+
+
+# ------------------------------------------------------------------ the agent, asked through the page
+class GuiAgent(A.Agent):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.phase, self.answer, self.answered, self.ask_id = "tool", None, threading.Event(), 0
+        self.busy, self.worker, self.stopping = False, None, False
+
+    def stream(self, tools):
+        sys.stdout.flush()
+        self.phase = "reply"
+        EV.emit(t="state", s="thinking")
+        try:
+            return super().stream(tools)
+        finally:
+            self.phase = "tool"
+
+    def ask(self, question):
+        sys.stdout.flush()
+        self.ask_id += 1
+        self.answer, ident = None, self.ask_id
+        self.answered.clear()
+        EV.emit(t="ask", id=ident, q=question)
+        EV.emit(t="state", s="asking")
+        while not self.answered.wait(0.5):  # short waits so Stop can interrupt
+            pass
+        ok, why = self.answer or (False, "")
+        EV.emit(t="asked", id=ident, ok=ok, why=why)
+        EV.emit(t="state", s="working" if ok else "thinking")
+        return ok, why
+
+    def tool(self, name, args):
+        EV.emit(t="state", s="working", tool=name)
+        return super().tool(name, args)
+
+    def run_turn(self, text):
+        self.busy, self.stopping = True, False
+        EV.emit(t="user", text=text)
+        try:
+            self.turn(text)
+        except KeyboardInterrupt:
+            sys.stdout.flush()
+            EV.emit(t="tool", text="[cut off]")
+        except Exception as e:  # keep the bar open; show what broke
+            sys.stdout.flush()
+            EV.emit(t="error", text=f"{type(e).__name__}: {e}")
+        finally:
+            sys.stdout.flush()
+            self.busy = False
+            EV.emit(t="done")
+            EV.emit(t="state", s="idle")
+
+    def watch(self):
+        """The memory guard can stop the model while he's idle, e.g. when a browser opens. Load the backup now, not at the next question."""
+        parent = os.getppid()
+        while os.getppid() == parent:
+            time.sleep(2)
+            if self.busy or A.modes.running()[0] is not None:
+                continue
+            mode = A.modes.died(self.url, self.mode)
+            if not mode or self.busy or os.getppid() != parent:
+                continue
+            self.busy = True
+            try:
+                EV.emit(t="tool", text="Another program needed the memory, so my model was stopped. Loading one that fits, up to a minute...")
+                back, note = A.modes.revive(self.url, mode)
+                if back:
+                    self.look_up_model()
+                    EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, problem=None, line=(note + " " if note else "") + "Ready again.")
+                else:
+                    EV.emit(t="error", text=f"I couldn't start the model again ({note}). Close the browser or a game, then reopen me.")
+                    return
+            finally:
+                self.busy, self.worker = False, None
+                EV.emit(t="state", s="idle")
+
+    def run_switch(self, mode):
+        self.busy = True
+        EV.emit(t="switching", mode=mode)
+        problem = None
+        try:
+            problem = self.switch_mode(mode)
+        except Exception as e:
+            problem = f"The model server is down: {e}. Close the bar and open it again."
+        finally:
+            self.busy, self.worker = False, None
+            EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, problem=problem,
+                    line=None if problem else A.MODE_LINES[mode])
+
+    def stop(self):
+        """Like Ctrl-C in the terminal: kill any running command, then interrupt the worker thread."""
+        if not (self.busy and self.worker):
+            return
+        self.stopping = True
+        self.answer = (False, "")
+        self.answered.set()
+        me = os.getpid()
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/stat") as f:
+                    ppid = int(f.read().rsplit(")", 1)[1].split()[1])
+                if ppid == me:
+                    os.killpg(int(pid), signal.SIGKILL)
+            except (OSError, ValueError, IndexError):
+                pass
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.worker.ident),
+                                                   ctypes.py_object(KeyboardInterrupt))
+
+
+AGENT = None
+GREETINGS = [g for g in A.GREETINGS]
+
+
+# ------------------------------------------------------------------ HTTP
+def same_user(port, ours):
+    """Other people logged in to this PC can reach 127.0.0.1 too. The kernel knows whose connection this is."""
+    try:
+        with open("/proc/net/tcp") as f:
+            for line in list(f)[1:]:
+                p = line.split()
+                if int(p[1].split(":")[1], 16) == port and int(p[2].split(":")[1], 16) == ours:
+                    return int(p[7]) == os.getuid()
+    except (OSError, ValueError, IndexError):
+        pass
+    return False
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):  # quiet
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        # No other page may show this one in a frame (to trick a click on Run it), and it loads nothing from outside.
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' "
+                         "'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def host_ok(self):
+        """Refuse requests not addressed to this machine by IP (blocks DNS-rebinding pages from reading the tab)."""
+        if not same_user(self.client_address[1], self.server.server_port):
+            self.send(403, {"error": "this bar belongs to another user of this PC"})
+            return False
+        if self.headers.get("Host") in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
+            return True
+        self.send(403, {"error": "wrong host"})
+        return False
+
+    def do_GET(self):
+        if not self.host_ok():
+            return
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            return self.file("index.html", "text/html; charset=utf-8")
+        if path.startswith("/fonts/") and re.fullmatch(r"/fonts/[A-Za-z0-9_.\-\[\],]+\.ttf", path):
+            return self.file(path[1:], "font/ttf")
+        if path == "/api/info":
+            return self.send(200, {"model": AGENT.label(), "mode": AGENT.mode, "ctx": AGENT.n_ctx, "cwd": AGENT.cwd.replace(A.HOME, "~", 1),
+                                   "greeting": random.choice(GREETINGS), "jail": AGENT.jail, "moonshine": A.modes.missing("moonshine") is None})
+        if path == "/api/events":
+            return self.events()
+        self.send(404, {"error": "not found"})
+
+    def file(self, rel, ctype):
+        full = os.path.realpath(os.path.join(HERE, rel))
+        if not full.startswith(HERE + os.sep) or not os.path.isfile(full):
+            return self.send(404, {"error": "not found"})
+        with open(full, "rb") as f:
+            self.send(200, f.read(), ctype)
+
+    def events(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        n = 0
+        try:
+            while True:
+                items = EV.since(n)
+                for ev in items:
+                    self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
+                n += len(items)
+                if not items:
+                    self.wfile.write(b": keepalive\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            return json.loads(self.rfile.read(n) or b"{}")
+        except json.JSONDecodeError:
+            return {}
+
+    def do_POST(self):
+        # Only the page on this machine may drive the agent: same-origin requests from 127.0.0.1 only.
+        if not self.host_ok():
+            return
+        origin = self.headers.get("Origin")
+        if origin and origin != f"http://127.0.0.1:{self.server.server_port}":
+            return self.send(403, {"error": "wrong origin"})
+        d = self.body()
+        if self.path == "/api/send":
+            text = (d.get("text") or "").strip()
+            if not text:
+                return self.send(400, {"error": "empty"})
+            if AGENT.busy:
+                return self.send(409, {"error": "busy"})
+            AGENT.worker = threading.Thread(target=AGENT.run_turn, args=(text,), daemon=True)
+            AGENT.busy = True
+            AGENT.worker.start()
+            return self.send(200, {"ok": True})
+        if self.path == "/api/answer":
+            if d.get("id") == AGENT.ask_id and not AGENT.answered.is_set():
+                AGENT.answer = (bool(d.get("ok")), (d.get("instead") or "").strip())
+                AGENT.answered.set()
+            return self.send(200, {"ok": True})
+        if self.path == "/api/stop":
+            AGENT.stop()
+            return self.send(200, {"ok": True})
+        if self.path == "/api/clear":
+            if AGENT.busy:
+                return self.send(409, {"error": "busy"})
+            AGENT.messages, AGENT.used = AGENT.messages[:1], 0
+            EV.emit(t="clear", greeting=random.choice(GREETINGS))
+            return self.send(200, {"ok": True})
+        if self.path == "/api/mode":
+            mode = d.get("mode")
+            if mode not in A.modes.NAMES:
+                return self.send(400, {"error": "no such mode"})
+            if AGENT.busy:
+                return self.send(409, {"error": "busy"})
+            AGENT.busy = True
+            threading.Thread(target=AGENT.run_switch, args=(mode,), daemon=True).start()
+            return self.send(200, {"ok": True})
+        if self.path == "/api/quit":
+            self.send(200, {"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+        self.send(404, {"error": "not found"})
+
+
+def main():
+    global AGENT
+    ap = argparse.ArgumentParser(description="M.O.E.'S Tav250 cartoon window (local web page).")
+    ap.add_argument("--url", default=os.environ.get("BC250_AGENT_URL", "http://127.0.0.1:8088"))
+    ap.add_argument("--cwd", default=os.getcwd())
+    ap.add_argument("--port", type=int, default=8250)
+    a = ap.parse_args()
+    AGENT = GuiAgent(a.url, a.cwd)
+    try:
+        AGENT.get("/health")
+    except Exception:
+        sys.exit(f"No model server at {a.url}.")
+    if os.environ.get("TAV250_NOTE"):  # the launcher had to use the backup model
+        EV.emit(t="tool", text=os.environ["TAV250_NOTE"])
+    sys.stdout = Out(AGENT)
+    threading.Thread(target=AGENT.watch, daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    srv.daemon_threads = True
+    print(f"ready http://127.0.0.1:{a.port}/", file=sys.stderr, flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    AGENT.save()
+
+
+if __name__ == "__main__":
+    main()

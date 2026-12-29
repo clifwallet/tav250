@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Start the model server (or reuse one already running on the port) and open M.O.E.'S Tav250 in the current folder.
+# Usage: bc250-agent [agent args, e.g. -p "question"]      terminal version
+#        bc250-agent --moonshine ...                        start on the abliterated model (or switch later: /moonshine)
+#        bc250-agent --gui [folder]                         cartoon window (Firefox); closing it closes the bar
+# Env: LLM_MODEL (gguf path), LLM_CTX (default 49152 = 48K, ~9.95 GiB peak), LLM_THINK_BUDGET (1024), LLM_PORT (8088),
+#      TAV_PORT (8250, the cartoon window's local page), BC250_PLAIN=1 (plain terminal look)
+set -u
+HERE=$(dirname "$(readlink -f "$0")")
+PORT=${LLM_PORT:-8088}; LOG=$HOME/.cache/llm-agent-server.log
+GUI=0; MODE=house
+while :; do
+  case "${1:-}" in
+    --gui) GUI=1; shift ;;
+    --moonshine) MODE=moonshine; shift ;;
+    *) break ;;
+  esac
+done
+note() { [ "$GUI" = 1 ] && command -v notify-send >/dev/null && notify-send "M.O.E.'S Tav250" "$1" 2>/dev/null; return 0; }
+fail() {
+  echo; echo "$1"
+  note "$1"
+  [ -t 0 ] && read -rp "Press Enter to close. " _
+  exit 1
+}
+mkdir -p "$HOME/.cache"
+BAR=0; [ "${BC250_PLAIN:-0}" = 0 ] && BAR=1
+PROFILE="$HERE/../profiles/bc250-profile"   # AI clocks while he's open (bc250-profile auto off stops this)
+STATE=${XDG_RUNTIME_DIR:-/tmp}/tav250-server
+export TAV250_OWNER=$$                       # the model server stops when this launcher is gone, however it ended
+[ "$GUI" = 1 ] && export TAV250_WINDOW=1
+
+S=""; G=""; OPEN=0
+cleanup() {  # set before the model starts, so giving up halfway never leaves one running
+  [ "$OPEN" = 1 ] && [ -z "${TAV250_TEST:-}" ] && python3 "$PROFILE" tav-closes >/dev/null 2>&1
+  [ -n "$G" ] && kill "$G" 2>/dev/null
+  # The bar may have switched models since: stop whichever server it runs now.
+  local now=""
+  [ -n "$S" ] && now=$(ours) || now=$S
+  if [ -n "$S" ] && { kill "${now:-$S}" 2>/dev/null; r=$?; rm -f "$STATE"; [ $r = 0 ]; }; then
+    [ "$BAR" = 1 ] && echo "Taps off: model server stopped, GPU memory freed."
+  fi
+}
+trap cleanup EXIT
+ours() {  # the process number of Tav's own model server, if one is running or loading
+  local now=""
+  [ -f "$STATE" ] && read -r now _ <"$STATE" && grep -qa guarded "/proc/$now/cmdline" 2>/dev/null && echo "$now"
+}
+healthy() { curl -sf -m 2 "http://127.0.0.1:$PORT/health" >/dev/null; }
+wait_for() {  # process number: 0 once it answers, 1 if it died. A slow disk may need minutes, so there's no time limit.
+  local n=0
+  until healthy; do
+    kill -0 "$1" 2>/dev/null || return 1
+    printf "."; sleep 1; n=$((n + 1))
+    [ $n = 15 ] && note "Still loading the model. The first time after a restart can take a few minutes on a slow drive."
+  done
+  sleep 1.5; kill -0 "$1" 2>/dev/null   # memory can run out in its first moment
+}
+serve() {
+  [ -f "$LOG" ] && mv -f "$LOG" "$LOG.previous"
+  LLM_PORT=$PORT "$HERE/model-server" "$MODE" >"$LOG" 2>&1 9>&- &
+  S=$!
+}
+
+if [ "$GUI" = 1 ]; then  # one window at a time, from the first click on (a double click opened two, 2026-12-28)
+  exec 9>"${XDG_RUNTIME_DIR:-/tmp}/tav250-window-${TAV_PORT:-8250}.lock"
+  if ! flock -n 9; then
+    echo "Tav is already open or opening."
+    note "Already open, or still opening. That can take a minute."
+    exit 0
+  fi
+fi
+
+if ! healthy && [ -n "$(ours)" ]; then
+  echo "Tav is already opening. Waiting for the model"
+  note "Already opening. The model is still loading."
+  gone=0
+  while [ $gone -lt 6 ] && ! healthy; do  # it may be changing to the backup model: then a new process takes over
+    now=$(ours)
+    if [ -n "$now" ]; then wait_for "$now" && break; gone=0; else gone=$((gone + 1)); sleep 1; fi
+  done
+  echo
+fi
+if healthy; then
+  echo "Using the model server already running on port $PORT."
+  [ "$MODE" = moonshine ] && echo "(Type /moonshine if it's still on the house model.)"
+else
+  pgrep -x llama-cli >/dev/null && fail "A model chat window is open. Close it first: they share GPU memory."
+  pgrep -x 'llama-server|p36-server' >/dev/null && [ -z "${TAV250_TEST:-}" ] && fail "Another program is running a model (llama-server or p36-server). Close it first: only one fits."
+  # The settings bench/ measured for each model are in model-server.
+  serve
+  if [ "$BAR" = 1 ] && [ -t 1 ]; then
+    printf "M.O.E.'S Tav250 is opening up. Warming up the taps"
+  else
+    printf "Loading the model"
+  fi
+  note "Opening. The model takes about a minute to load."
+  if ! wait_for "$S"; then
+    if [ "$MODE" = house ] && [ "${TAV250_ENGINE:-}" != llama ] && grep -qa 'p36' "$LOG"; then
+      cp "$LOG" "$LOG.preonstar"; export TAV250_ENGINE=llama  # the backup: Qwen3.6 on llama.cpp
+      if grep -qa 'guarded: \(only\|not enough\)' "$LOG"; then
+        TAV250_NOTE="There isn't enough free memory for the main model right now, so I'm on the smaller backup model. Close other programs and reopen me to get the main one."
+      else
+        TAV250_NOTE="The main model didn't start (see $LOG.preonstar), so I'm on the smaller backup model."
+      fi
+      export TAV250_NOTE
+      printf "\n%s\nLoading it" "$TAV250_NOTE"
+      serve
+      wait_for "$S" || fail "Neither model would start: $(tail -1 "$LOG"). Close other programs and try again. Details: $LOG"
+    else
+      fail "The model stopped: $(tail -1 "$LOG"). Details: $LOG"
+    fi
+  fi
+  echo
+fi
+OPEN=1
+[ -n "${TAV250_TEST:-}" ] || python3 "$PROFILE" tav-opens >/dev/null 2>&1
+
+if [ "$GUI" = 1 ]; then
+  TP=${TAV_PORT:-8250}
+  curl -sf -m 1 "http://127.0.0.1:$TP/api/info" >/dev/null && fail "Tav is already open. Look for his window in the taskbar."
+  python3 "$HERE/../gui/server.py" --url "http://127.0.0.1:$PORT" --cwd "${1:-$PWD}" --port "$TP" \
+    2>"$HOME/.cache/tav250-gui.log" 9>&- &
+  G=$!
+  for _ in $(seq 1 50); do curl -sf -m 1 "http://127.0.0.1:$TP/api/info" >/dev/null && break; sleep 0.2; done
+  curl -sf -m 1 "http://127.0.0.1:$TP/api/info" >/dev/null || fail "The bar's page didn't start. See ~/.cache/tav250-gui.log"
+  # Its own Firefox profile: no tabs or toolbars, no first-run pages, separate from your normal browsing.
+  # The name bc250-agent matches the menu entry, so the taskbar can show Tav instead of Firefox.
+  # Bazzite ships Firefox as a Flatpak, which can only open a profile inside its own ~/.var/app folder.
+  if command -v firefox >/dev/null; then
+    FF=(env MOZ_APP_REMOTINGNAME=bc250-agent firefox); P=$HOME/.cache/tav250/firefox
+  elif command -v flatpak >/dev/null && flatpak info org.mozilla.firefox >/dev/null 2>&1; then
+    FF=(flatpak run --env=MOZ_APP_REMOTINGNAME=bc250-agent org.mozilla.firefox); P=$HOME/.var/app/org.mozilla.firefox/tav250-profile
+  else
+    fail "The cartoon window needs Firefox (a package, or the Flathub app org.mozilla.firefox). Plain tav250 works without it."
+  fi
+  mkdir -p "$P/chrome"
+  cat >"$P/user.js" <<'EOF'
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.sessionstore.max_resumed_crashes", 0);
+user_pref("browser.startup.page", 0);
+user_pref("browser.translations.automaticallyPopup", false);
+user_pref("browser.tabs.inTitlebar", 0);
+// The line above lets the desktop draw its own title bar, with the close button. One local page needs one page process and no online services: 495 MiB instead of 636 (2026-12-28).
+user_pref("dom.ipc.processCount", 1);
+user_pref("dom.ipc.processPrelaunch.enabled", false);
+user_pref("fission.autostart", false);
+user_pref("layers.gpu-process.enabled", false);
+user_pref("media.rdd-process.enabled", false);
+user_pref("media.utility-process.enabled", false);
+user_pref("network.process.enabled", false);
+user_pref("browser.newtab.preload", false);
+user_pref("browser.newtabpage.enabled", false);
+user_pref("browser.pagethumbnails.capturing_disabled", true);
+user_pref("browser.sessionhistory.max_total_viewers", 0);
+user_pref("browser.cache.memory.capacity", 4096);
+user_pref("browser.safebrowsing.malware.enabled", false);
+user_pref("browser.safebrowsing.phishing.enabled", false);
+user_pref("browser.safebrowsing.downloads.enabled", false);
+user_pref("extensions.getAddons.cache.enabled", false);
+user_pref("extensions.systemAddon.update.enabled", false);
+user_pref("app.normandy.enabled", false);
+user_pref("extensions.pocket.enabled", false);
+user_pref("identity.fxaccounts.enabled", false);
+user_pref("browser.ml.enable", false);
+EOF
+  rm -rf "$P"/sessionstore.jsonlz4 "$P"/sessionstore-backups   # no "restore previous tabs?" bar
+  [ -f "$P/xulstore.json" ] || echo '{"chrome://browser/content/browser.xhtml":{"main-window":{"sizemode":"maximized"}}}' >"$P/xulstore.json"
+  cat >"$P/chrome/userChrome.css" <<'EOF'
+#TabsToolbar, #nav-bar, #PersonalToolbar, #titlebar, #sidebar-main { visibility: collapse !important; }
+EOF
+  "${FF[@]}" --new-instance --no-remote --profile "$P" --class bc250-agent --name bc250-agent "http://127.0.0.1:$TP/" >/dev/null 2>&1 9>&-
+  exit 0
+fi
+
+[ "$BAR" = 1 ] && [ -t 1 ] && printf '\033]0;M.O.E.'"'"'S Tav250\007'   # terminal window title
+python3 "$HERE/bc250_agent.py" --url "http://127.0.0.1:$PORT" "$@"

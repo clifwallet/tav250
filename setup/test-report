@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# For testers: collect what went right and wrong into one text file, to read before you share it.
+# Usage: setup/test-report [FILE]    It only looks. It holds system and version details, no personal files.
+case "${1:-}" in -*) sed -n '2,3s/^# //p' "$0"; exit 0;; esac
+cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
+F=${1:-$HOME/tav250-report.txt}
+{
+  echo "Tav250 $(cat VERSION 2>/dev/null)   $(date '+%F %H:%M')"
+  grep -E '^(PRETTY_NAME|VARIANT_ID|IMAGE_ID|OSTREE_VERSION)=' /etc/os-release
+  echo "kernel $(uname -r), desktop ${XDG_CURRENT_DESKTOP:-?} on ${XDG_SESSION_TYPE:-?}, $(python3 --version), $(bash --version | head -1)"
+  lspci 2>/dev/null | grep -iE 'vga|display'; free -h | head -2; df -h "$HOME" | tail -1
+  echo "security modules: $(cat /sys/kernel/security/lsm 2>/dev/null)"
+  for c in python3 curl bwrap rg firefox flatpak notify-send busctl rpm-ostree mkinitcpio limine-mkinitcpio pkexec sudo llama-server; do
+    printf '%s: %s\n' "$c" "$(command -v "$c" || echo missing)"; done
+  flatpak list --app --columns=application 2>/dev/null | grep -i firefox
+  python3 -c 'import gi; print("window library: ok")' 2>&1 | tail -1
+  echo; echo "== wizard"; setup/wizard.py --check --lang en 2>&1
+  for t in agent/test_agent.py agent/test_safety.py agent/test_revive.py agent/test_launch.py profiles/test_profile.py setup/test_setup.py; do
+    echo; echo "== $t"; python3 "$t" 2>&1 | grep -E 'FAIL|FAILED|all ok|Error|error:|skip' | head -30; done
+  echo; echo "== installed"; ls "$HOME/.local/bin" 2>/dev/null | grep -E 'tav250|bc250'; ls "$HOME/.local/share/tav250" 2>/dev/null
+  for m in qwen4-preonstar qwen4-heretic-v3 Qwen3.6-35B-A3B-UD-IQ1_M.gguf; do [ -e "$HOME/models/$m" ] && du -sLh "$HOME/models/$m"; done
+  echo; echo "== last model start"; tail -25 "$HOME/.cache/llm-agent-server.log" 2>/dev/null
+  echo; echo "== model start before that"; tail -12 "$HOME/.cache/llm-agent-server.log.previous" 2>/dev/null
+} >"$F" 2>&1
+sed -i "s#$HOME#~#g" "$F"
+echo "Saved $F. Read it before you share it."

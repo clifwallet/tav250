@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- M.O.E.'S Tav250: a beer mug that is also a chip -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1a14"/>
+      <stop offset="1" stop-color="#120b08"/>
+    </linearGradient>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6b93b"/>
+      <stop offset="1" stop-color="#d9821e"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="url(#bg)"/>
+  <!-- neon sign -->
+  <text x="256" y="104" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-weight="bold"
+        font-size="60" letter-spacing="6" fill="none" stroke="#ff4f6d" stroke-width="3">MOE'S</text>
+  <text x="256" y="104" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-weight="bold"
+        font-size="60" letter-spacing="6" fill="#ff8fa3" opacity="0.35">MOE'S</text>
+  <!-- chip pins on the left of the glass -->
+  <path d="M146 222H112M146 270H112M146 318H112M146 366H112" stroke="#3fb68b" stroke-width="14" stroke-linecap="round"/>
+  <!-- handle -->
+  <path d="M358 214h36a40 40 0 0 1 40 40v84a40 40 0 0 1-40 40h-36" fill="none" stroke="#e8edf5" stroke-width="22"/>
+  <!-- glass with beer -->
+  <rect x="146" y="176" width="212" height="250" rx="26" fill="url(#beer)" stroke="#e8edf5" stroke-width="12"/>
+  <!-- foam -->
+  <path d="M140 196c0-26 22-42 44-36 10-22 44-30 62-12 16-18 52-14 62 8 26-8 52 10 50 40z" fill="#fff8e7"/>
+  <!-- bubbles -->
+  <circle cx="190" cy="250" r="7" fill="#fff3c4" opacity="0.8"/>
+  <circle cx="318" cy="292" r="6" fill="#fff3c4" opacity="0.8"/>
+  <circle cx="206" cy="372" r="5" fill="#fff3c4" opacity="0.8"/>
+  <text x="252" y="336" text-anchor="middle" font-family="DejaVu Sans Mono, monospace" font-weight="bold"
+        font-size="64" fill="#3b2208">250</text>
+</svg>

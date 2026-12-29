@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M.O.E.'S Tav250</title>
+<style>
+  @font-face { font-family: "Bangers"; src: url("/fonts/Bangers-Regular.ttf") format("truetype"); }
+  @font-face { font-family: "Patrick Hand"; src: url("/fonts/PatrickHand-Regular.ttf") format("truetype"); }
+  @font-face { font-family: "Fredoka"; src: url("/fonts/Fredoka.ttf") format("truetype"); font-weight: 300 700; }
+  /* one look on purpose: a dim bar at night */
+  :root {
+    color-scheme: dark;
+    --ink: #24160f; --wall: #4a2a1c; --wall2: #351d13; --wood: #8b5a34; --wood-dark: #5e3a20;
+    --chalk-bg: #1f2a24; --chalk: #eef2e6; --chalk-dim: #9fb3a6; --neon: #ff4f6d; --amber: #f6b93b;
+    --green: #3fb68b; --paper: #f7f1e1; --paper-ink: #2b2118; --bad: #ff8a8a;
+    --sign: "Bangers", "DejaVu Sans", sans-serif;
+    --hand: "Patrick Hand", "Comic Neue", "DejaVu Sans", cursive;
+    --ui: "Fredoka", "DejaVu Sans", sans-serif;
+    --mono: "DejaVu Sans Mono", "Noto Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(ellipse at 30% 30%, #5b3423 0%, var(--wall2) 70%);
+    color: var(--chalk); font-family: var(--ui);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); gap: 24px;
+    padding: 24px; overflow: hidden;
+  }
+  @media (max-width: 1100px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 38vh minmax(0, 1fr); padding: 12px; gap: 12px; }
+  }
+  .scene { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .scene svg { width: 100%; height: 100%; max-height: calc(100vh - 48px); }
+  .bubble {
+    position: absolute; top: 31%; left: 66%; max-width: 30%;
+    background: var(--paper); color: var(--paper-ink); font-family: var(--hand); font-size: clamp(16px, 1.4vw, 24px);
+    padding: 10px 16px; border: 4px solid var(--ink); border-radius: 22px; box-shadow: 4px 5px 0 rgba(0,0,0,.35);
+    transition: opacity .25s;
+  }
+  .bubble::after { content: ""; position: absolute; left: -18px; bottom: 14px; border: 10px solid transparent;
+                   border-right: 14px solid var(--ink); }
+  .bubble:empty { opacity: 0; }
+
+  /* ---------- M.O.E.'s animations ---------- */
+  #lids ellipse { transform-box: fill-box; transform-origin: top; transform: scaleY(0); animation: blink 5.2s infinite; }
+  @keyframes blink { 0%, 93% { transform: scaleY(0); } 95% { transform: scaleY(1); } 97%, 100% { transform: scaleY(0); } }
+  #polish { transform-box: view-box; transform-origin: 470px 440px; }
+  .idle #polish, .asking #polish { animation: polish 2.4s ease-in-out infinite; }
+  @keyframes polish { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-4deg); } }
+  #mouthOpen { opacity: 0; }
+  .talking #mouthOpen { animation: talk .36s steps(2, jump-none) infinite; }
+  .talking #mouthShut { animation: talk .36s steps(2, jump-none) infinite reverse; }
+  @keyframes talk { from { opacity: 1; } to { opacity: 0; } }
+  #pupils { transition: transform .3s; }
+  .thinking #pupils { transform: translate(3px, -5px); }
+  .working #pupils { transform: translate(-6px, 2px); }
+  #browL { transition: transform .25s; transform-box: fill-box; transform-origin: center; }
+  .asking #browL, .asking #browR { transform: translateY(-7px); }
+  #browR { transition: transform .25s; }
+  #thought { opacity: 0; transition: opacity .3s; }
+  .thinking #thought { opacity: 1; }
+  #thought circle.dot { animation: dot 1.2s infinite; }
+  #thought circle.dot:nth-of-type(2) { animation-delay: .2s; }
+  #thought circle.dot:nth-of-type(3) { animation-delay: .4s; }
+  @keyframes dot { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  #pour { opacity: 0; }
+  .working #pour { opacity: 1; animation: pour .5s linear infinite; }
+  @keyframes pour { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -24; } }
+  .working #tapGlow { filter: drop-shadow(0 0 8px #3fb68b); }
+  #question { opacity: 0; transition: opacity .2s; }
+  .asking #question { opacity: 1; }
+  #neonText { animation: flicker 9s infinite; }
+  @keyframes flicker { 0%, 88%, 91%, 100% { opacity: 1; } 89%, 90.5% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  /* ---------- moonshine: the same bar after hours ---------- */
+  #shine[hidden] { display: none; }
+  .scene svg { transition: filter .8s; }
+  .moonshine .scene svg { filter: hue-rotate(195deg) saturate(.75) brightness(.92); }
+  .moonshine { background: radial-gradient(ellipse at 30% 30%, #24364f 0%, #101a2b 70%); }
+  .moonshine .board { border-color: #4a5a78; background: linear-gradient(160deg, #1d2a3d, #141d2b); }
+  .moonshine header h1, .moonshine .keep .who { color: #bcd6ff; }
+  .moonshine .order { background: #2a3650; }
+  header #shine[aria-pressed="true"] { background: #bcd6ff; color: #101a2b; border-color: #bcd6ff; }
+  header button:disabled { opacity: .5; cursor: default; }
+  .note { align-self: center; font-family: var(--ui); font-size: 15px; color: var(--chalk-dim); text-align: center; }
+
+  /* ---------- chalkboard ---------- */
+  .board {
+    min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    background: linear-gradient(160deg, #26332c, var(--chalk-bg));
+    border: 14px solid var(--wood); outline: 4px solid var(--ink); border-radius: 18px;
+    box-shadow: inset 0 0 60px rgba(0,0,0,.55), 0 10px 0 rgba(0,0,0,.35); overflow: hidden;
+  }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 12px 20px 6px; }
+  header h1 { margin: 0; font-family: var(--sign); font-weight: 400; letter-spacing: .06em; font-size: 34px;
+              color: var(--amber); text-shadow: 2px 2px 0 var(--ink); }
+  header .meta { font-family: var(--hand); font-size: 18px; color: #c9d3c2; flex: 1; min-width: 0;
+                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header button { font: 600 15px var(--ui); background: transparent; color: var(--chalk); border: 2px solid #8f7a62;
+                  border-radius: 10px; padding: 5px 12px; cursor: pointer; }
+  header button:hover { border-color: var(--amber); }
+  .log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 16px; display: flex; flex-direction: column; gap: 14px;
+         font-family: var(--hand); font-size: 22px; line-height: 1.35; scroll-behavior: smooth; }
+  .msg { max-width: 94%; min-width: 0; overflow-wrap: anywhere; flex-shrink: 0; } /* never squash old boxes to a line */
+  .you { align-self: flex-end; background: var(--paper); color: var(--paper-ink); padding: 8px 16px 10px;
+         border-radius: 6px 6px 2px 6px; transform: rotate(-.5deg); box-shadow: 3px 4px 0 rgba(0,0,0,.35); white-space: pre-wrap; }
+  .you::before { content: "you"; display: block; font: 600 12px var(--ui); color: #8b6b4a; letter-spacing: .1em; text-transform: uppercase; }
+  .keep .who { font-family: var(--sign); letter-spacing: .06em; color: var(--amber); font-size: 18px; }
+  .keep b { color: #ffe08a; font-weight: 400; text-decoration: underline 2px rgba(255,224,138,.4); }
+  .keep code { font-family: var(--mono); font-size: 17px; color: #9be7c4; background: rgba(0,0,0,.28); padding: 1px 5px; border-radius: 4px; }
+  .keep pre { font-family: var(--mono); font-size: 15px; line-height: 1.4; color: #d7f5e6; background: rgba(0,0,0,.32);
+              padding: 10px 12px; border-radius: 8px; overflow-x: auto; white-space: pre; }
+  .tool { align-self: stretch; font-family: var(--mono); font-size: 14px; line-height: 1.45; color: var(--chalk-dim);
+          border-left: 4px solid var(--green); padding: 6px 12px; background: rgba(0,0,0,.22); border-radius: 0 8px 8px 0;
+          max-height: 260px; overflow: auto; white-space: pre-wrap; }
+  .tool .cmd { color: var(--green); }
+  .tool .add { color: #8fe3a8; } .tool .del { color: var(--bad); }
+  .stat { font-family: var(--mono); font-size: 13px; color: #7f9184; margin-top: 4px; }
+  .err { color: var(--bad); font-family: var(--ui); font-size: 16px; }
+  .ask { align-self: stretch; background: #3a2414; border: 3px solid var(--amber); border-radius: 12px; padding: 12px 14px; font-family: var(--ui); font-size: 17px; }
+  .ask .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .ask.done { border-color: #6b5a44; opacity: .8; }
+  .ask .what { font-family: var(--mono); font-size: 15px; line-height: 1.45; color: #d7f5e6; background: rgba(0,0,0,.4);
+               border-radius: 8px; padding: 8px 10px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere;
+               max-height: 40vh; overflow: auto; }
+  .ask .what .cmd { color: var(--green); font-weight: 600; } .ask .what .add { color: #8fe3a8; } .ask .what .del { color: var(--bad); }
+  .ask.root { border-color: var(--bad); background: #3e1515; }
+  .ask.root .warn { color: #ffb3a8; font-weight: 700; }
+  .ask input { flex: 1; min-width: 200px; font: 18px var(--hand); padding: 6px 10px; border-radius: 8px; border: 3px solid var(--ink); background: var(--paper); color: var(--paper-ink); }
+  .btn { font: 600 16px var(--ui); padding: 8px 16px; border-radius: 10px; border: 3px solid var(--ink); cursor: pointer; box-shadow: 0 4px 0 var(--ink); }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  .btn.yes { background: var(--amber); color: var(--ink); }
+  .btn.no { background: #e8ddd0; color: var(--ink); }
+  .btn.instead { background: transparent; color: var(--chalk); border-color: #8f7a62; box-shadow: none; }
+  :focus-visible { outline: 3px solid #9be7c4; outline-offset: 2px; }
+  .order { display: flex; gap: 10px; padding: 12px 16px; background: var(--wood-dark); border-top: 4px solid var(--ink); }
+  .order textarea { flex: 1; min-width: 0; resize: none; height: 58px; border-radius: 10px; border: 3px solid var(--ink);
+                    background: var(--paper); font-family: var(--hand); font-size: 21px; padding: 8px 12px; color: var(--paper-ink); }
+  .order .btn.send { background: var(--green); color: var(--ink); }
+  .order .btn.stop { background: var(--neon); color: var(--ink); }
+  .sr { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+
+<div class="scene idle" id="scene">
+<svg viewBox="0 0 800 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="M.O.E. the barkeep behind the bar">
+  <defs>
+    <filter id="glow" x="-30%" y="-60%" width="160%" height="220%">
+      <feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <!-- comic halftone dots for the wall shading -->
+    <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <circle cx="6" cy="6" r="2.2" fill="#1a0c07"/>
+    </pattern>
+  </defs>
+  <g stroke="#24160f" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+  <rect x="0" y="0" width="800" height="760" fill="#4a2a1c" stroke="none"/>
+  <!-- flat cel lighting: a hard-edged pool of neon light on the back wall, halftone in the dark corners -->
+  <path d="M120 0H680L760 560H40z" fill="#58331f" stroke="none"/>
+  <path d="M0 0H120L40 560H0zM680 0H800V560H760z" fill="url(#dots)" opacity="0.35" stroke="none"/>
+  <g fill="none" stroke="#3a2015" stroke-width="3"><path d="M0 330H800"/><path d="M100 330V560M260 330V560M540 330V560M700 330V560"/></g>
+
+  <g filter="url(#glow)">
+    <rect x="150" y="34" width="500" height="104" rx="20" fill="#1c0f0b" stroke="#ff4f6d" stroke-width="5"/>
+    <text id="neonText" x="400" y="104" text-anchor="middle" font-family="Bangers, sans-serif" font-size="58" letter-spacing="4"
+          fill="#ffd6de" stroke="#ff4f6d" stroke-width="2">M.O.E.'S TAV250</text>
+  </g>
+  <g filter="url(#glow)">
+    <rect x="600" y="160" width="130" height="54" rx="12" fill="#1c0f0b" stroke="#3fb68b" stroke-width="4"/>
+    <text x="665" y="198" text-anchor="middle" font-family="Bangers, sans-serif" font-size="32" id="openText" fill="#c9ffe6" stroke="#3fb68b" stroke-width="1.5">OPEN</text>
+  </g>
+
+  <rect x="40" y="250" width="200" height="16" fill="#6b4224"/>
+  <g font-family="Fredoka, sans-serif" font-size="10">
+    <path d="M60 250v-50q0-10 8-14v-16h12v16q8 4 8 14v50z" fill="#3fb68b" data-shade="#2a8565" data-off="-9,0"/>
+    <rect x="62" y="210" width="24" height="18" fill="#f7f1e1" stroke-width="2"/><text x="74" y="224" text-anchor="middle" fill="#24160f" stroke="none">bash</text>
+    <path d="M110 250v-62q0-12 9-16v-20h12v20q9 4 9 16v62z" fill="#6aa8ff" data-shade="#4277c4" data-off="-10,0"/>
+    <rect x="112" y="204" width="26" height="18" fill="#f7f1e1" stroke-width="2"/><text x="125" y="217" text-anchor="middle" fill="#24160f" stroke="none">py</text>
+    <path d="M162 250v-44q0-10 8-14v-14h12v14q8 4 8 14v44z" fill="#e05d5d" data-shade="#a83a3a" data-off="-9,0"/>
+    <rect x="164" y="214" width="24" height="16" fill="#f7f1e1" stroke-width="2"/><text x="176" y="226" text-anchor="middle" fill="#24160f" stroke="none">rg</text>
+    <path d="M206 250v-54q0-10 7-13v-18h11v18q7 3 7 13v54z" fill="#b08cff" data-shade="#7c5bc9" data-off="-8,0"/>
+    <!-- glass glints -->
+    <path d="M66 236v10M116 232v14M168 236v10M211 234v10" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.8"/>
+  </g>
+  <rect x="580" y="270" width="190" height="16" fill="#6b4224"/>
+  <g>
+    <rect x="596" y="232" width="34" height="38" rx="5" fill="#f6b93b" data-shade="#d9821e" data-off="-9,0"/><path d="M630 240h8a8 8 0 0 1 0 22h-8" fill="none"/>
+    <rect x="652" y="232" width="34" height="38" rx="5" fill="#f6b93b" data-shade="#d9821e" data-off="-9,0"/><path d="M686 240h8a8 8 0 0 1 0 22h-8" fill="none"/>
+    <rect x="708" y="232" width="34" height="38" rx="5" fill="#d8e6ee" data-shade="#a9bfcc" data-off="-9,0"/>
+    <path d="M602 240v20M658 240v20M714 240v20" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.7"/>
+  </g>
+
+  <!-- ===== M.O.E. (Mixture Of Experts), the barkeep: an original character ===== -->
+  <g id="moe">
+    <path d="M318 560q-4-112 44-140h76q48 28 44 140z" fill="#f3ecdc" data-shade="#cbbfa6" data-off="-16,-6"/>
+    <path d="M352 426l48 58 48-58q30 20 30 134H322q0-114 30-134z" fill="#7a2638" data-shade="#561727" data-off="-22,-4"/>
+    <circle cx="400" cy="508" r="4" fill="#e9c46a" stroke-width="2"/><circle cx="400" cy="534" r="4" fill="#e9c46a" stroke-width="2"/>
+    <path d="M330 432q-40 16-44 84l30 4q4-44 22-60z" fill="#f3ecdc" data-shade="#cbbfa6" data-off="-8,-6"/>
+    <path d="M292 470l30 6" fill="none" stroke="#3fb68b" stroke-width="7"/>
+    <g id="polish">
+      <path d="M470 432q46 18 50 88l-30 6q-4-46-24-62z" fill="#f3ecdc" data-shade="#cbbfa6" data-off="-8,-6"/>
+      <path d="M488 472l30-4" fill="none" stroke="#3fb68b" stroke-width="7"/>
+      <path d="M496 452h52l-6 82h-40z" fill="#d8e6ee" opacity="0.9"/>
+      <path d="M508 466l4 50" fill="none" stroke="#ffffff" stroke-width="3"/>
+      <path d="M488 506q30-14 66 2q-6 22-34 22t-32-24z" fill="#efe6d2"/>
+      <ellipse cx="506" cy="520" rx="16" ry="12" fill="#f2c29b"/>
+    </g>
+    <path d="M384 372h32v52h-32z" fill="#eab48e" data-shade="#c98f6b" data-off="-6,14"/>
+    <path d="M384 420l-18 14 18 6zM416 420l18 14-18 6z" fill="#ffffff"/>
+    <path d="M400 428l-26-12v26zM400 428l26-12v26z" fill="#2c4a7a"/><circle cx="400" cy="428" r="6" fill="#1d3358"/>
+    <ellipse cx="338" cy="292" rx="13" ry="20" fill="#eab48e"/><ellipse cx="462" cy="292" rx="13" ry="20" fill="#eab48e" data-shade="#c98f6b" data-off="-6,-4"/>
+    <path d="M340 262q-10 18-4 46q8-6 10-18q4 12 12 14q-6-24 0-44z" fill="#c9cdd2"/>
+    <path d="M460 262q10 18 4 46q-8-6-10-18q-4 12-12 14q6-24 0-44z" fill="#c9cdd2"/>
+    <path d="M346 284q-6-112 54-112t54 112q-2 74-54 96q-52-22-54-96z" fill="#f2c29b" data-shade="#dca17c" data-off="-14,-10" data-rim="#ff7a90"/>
+    <path d="M372 196q14-12 34-10" fill="none" stroke="#fff4e6" stroke-width="7" opacity="0.8"/>
+    <path d="M378 226q22-6 44 0M384 238q16-4 32 0" fill="none" stroke="#c98f6b" stroke-width="2.5"/>
+    <path id="browL" d="M362 256q14-8 28-2" fill="none" stroke="#9aa0a6" stroke-width="5"/>
+    <path id="browR" d="M410 250q14-10 30 0" fill="none" stroke="#9aa0a6" stroke-width="5"/>
+    <circle cx="376" cy="276" r="12" fill="#ffffff" stroke="none"/><circle cx="424" cy="276" r="12" fill="#ffffff" stroke="none"/>
+    <g id="pupils" stroke="none">
+      <circle cx="376" cy="276" r="7" fill="#24160f"/><circle cx="424" cy="276" r="7" fill="#24160f"/>
+      <circle cx="378" cy="274" r="2.2" fill="#fff"/><circle cx="426" cy="274" r="2.2" fill="#fff"/>
+    </g>
+    <g id="lids" stroke="none" fill="#f2c29b"><ellipse cx="376" cy="264" rx="13" ry="13"/><ellipse cx="424" cy="264" rx="13" ry="13"/></g>
+    <g fill="#ffffff" fill-opacity="0.18" stroke="#8a8f96" stroke-width="3.5"><circle cx="376" cy="276" r="17"/><circle cx="424" cy="276" r="17"/></g>
+    <path d="M393 276q7-5 14 0M359 272l-16-4M441 272l16-4" fill="none" stroke="#8a8f96" stroke-width="3.5"/>
+    <path d="M400 282q-4 22-14 34q8 6 20 0q-2-18-6-34z" fill="#e59a78"/>
+    <path d="M382 330q18-6 36 0" fill="none" stroke="#9aa0a6" stroke-width="4"/>
+    <path id="mouthShut" d="M384 344q18 8 34-4" fill="none" stroke-width="4"/>
+    <path id="mouthOpen" d="M384 342q18 10 34-4q-4 16-18 16q-10 0-16-12z" fill="#6e1f1f"/>
+    <path d="M418 338q6-2 8-8" fill="none" stroke-width="3"/>
+    <path d="M360 318q6 10 14 12M440 318q-6 10-14 12" fill="none" stroke="#c98f6b" stroke-width="2.5"/>
+  </g>
+
+  <!-- thought bubble (thinking) -->
+  <g id="thought">
+    <circle cx="470" cy="200" r="7" fill="#f7f1e1" stroke-width="3"/>
+    <circle cx="492" cy="176" r="11" fill="#f7f1e1" stroke-width="3"/>
+    <ellipse cx="548" cy="138" rx="50" ry="30" fill="#f7f1e1" stroke-width="3"/>
+    <circle class="dot" cx="528" cy="138" r="6" fill="#24160f" stroke="none"/>
+    <circle class="dot" cx="548" cy="138" r="6" fill="#24160f" stroke="none"/>
+    <circle class="dot" cx="568" cy="138" r="6" fill="#24160f" stroke="none"/>
+  </g>
+  <!-- speech bubble: short lines like "On it." (the full answer goes on the chalkboard) -->
+  <g id="speech" opacity="0">
+    <path id="speechBox" d="M500 300h220a18 18 0 0 1 18 18v34a18 18 0 0 1-18 18H520l-34 16 12-20a18 18 0 0 1-16-14v-34a18 18 0 0 1 18-18z"
+          fill="#f7f1e1" stroke-width="4"/>
+    <text id="speechText" x="508" y="344" font-family="Patrick Hand, cursive" font-size="25" fill="#2b2118" stroke="none"></text>
+  </g>
+  <!-- question mark (waiting for your OK) -->
+  <g id="question"><text x="486" y="226" font-family="Bangers, sans-serif" font-size="56" fill="#f6b93b" stroke-width="3">?</text></g>
+
+  <path d="M0 548h800v24H0z" fill="#c4834b" data-shade="#a86c3c" data-off="0,-10"/>
+  <path d="M0 552H800" fill="none" stroke="#e3a46a" stroke-width="3"/>
+  <rect x="0" y="572" width="800" height="188" fill="#a0663a" data-shade="#7a4a28" data-off="0,-96"/>
+  <g fill="none" stroke="#5e3a20" stroke-width="3"><path d="M0 640H800M0 704H800"/><path d="M160 572v188M400 572v188M640 572v188"/></g>
+  <!-- taps (pour while a tool runs) -->
+  <g id="tapGlow">
+    <rect x="120" y="470" width="120" height="22" rx="8" fill="#c9ced6"/>
+    <rect x="138" y="420" width="22" height="52" rx="4" fill="#3fb68b"/>
+    <path d="M130 432h-8M130 448h-8M168 432h8M168 448h8" fill="none" stroke-width="3"/>
+    <rect x="198" y="420" width="22" height="52" rx="4" fill="#6aa8ff"/>
+    <path d="M144 492v40h10v-40M204 492v40h10v-40" fill="#c9ced6"/>
+  </g>
+  <path id="pour" d="M149 534v14" fill="none" stroke="#f6b93b" stroke-width="6" stroke-dasharray="8 4"/>
+  <g>
+    <rect x="640" y="478" width="64" height="72" rx="9" fill="#f6b93b" data-shade="#d9821e" data-off="-16,0"/>
+    <path d="M650 496v40" fill="none" stroke="#fff3c4" stroke-width="4" opacity="0.8"/>
+    <path d="M704 492h12a16 16 0 0 1 0 34h-12" fill="none" stroke-width="5"/>
+    <path d="M636 486q8-20 26-12q12-16 30-4q16-6 18 14z" fill="#fff8e7"/>
+    <text x="672" y="526" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="600" font-size="20" fill="#3b2208" stroke="none">250</text>
+  </g>
+  </g>
+</svg>
+</div>
+
+<section class="board" aria-label="Conversation">
+  <header>
+    <h1>Today's Tab</h1>
+    <span class="meta" id="meta">opening up…</span>
+    <button id="shine" type="button" aria-pressed="false" title="Switch between the regular model and the abliterated one (no refusals)">Moonshine</button>
+    <button id="fresh" type="button" title="Start a new conversation">Fresh tab</button>
+  </header>
+  <div class="log" id="log" aria-live="polite"></div>
+  <form class="order" id="orderForm">
+    <label class="sr" for="order">Your order</label>
+    <textarea id="order" placeholder="Order up… (Enter sends, Shift+Enter for a new line)" autofocus></textarea>
+    <button class="btn send" id="sendBtn" type="submit">Order</button>
+  </form>
+</section>
+
+<script>
+// Cel shading: every shape marked data-shade gets a hard-edged flat shadow on the side away from the neon
+// sign (the base colour shifted by data-off, clipped to the shape), then its ink outline redrawn on top.
+// data-rim adds a thin neon rim light on the lit edge. Plain SVG, built once at load.
+(function celShade() {
+  const NS = "http://www.w3.org/2000/svg";
+  const defs = document.querySelector("svg defs");
+  let n = 0;
+  document.querySelectorAll("svg [data-shade]").forEach((el) => {
+    const [dx, dy] = (el.dataset.off || "-10,-8").split(",").map(Number);
+    const id = "cel" + (n++);
+    const bare = () => { const c = el.cloneNode(false); ["id", "data-shade", "data-off", "data-rim"].forEach(a => c.removeAttribute(a)); return c; };
+    const clip = document.createElementNS(NS, "clipPath"); clip.id = id; clip.appendChild(bare()); defs.appendChild(clip);
+    const g = document.createElementNS(NS, "g"); g.setAttribute("clip-path", `url(#${id})`); g.setAttribute("stroke", "none");
+    const shadow = bare(); shadow.setAttribute("fill", el.dataset.shade);
+    const lit = bare(); lit.setAttribute("transform", `translate(${dx} ${dy})`);
+    g.append(shadow, lit);
+    if (el.dataset.rim) {
+      const rim = bare(); rim.setAttribute("fill", "none"); rim.setAttribute("stroke", el.dataset.rim);
+      rim.setAttribute("stroke-width", "7"); rim.setAttribute("opacity", "0.6"); rim.setAttribute("transform", "translate(5 0)");
+      g.appendChild(rim);
+    }
+    const ink = bare(); ink.setAttribute("fill", "none");
+    el.after(g, ink);
+  });
+})();
+"use strict";
+const $ = (s) => document.querySelector(s);
+const log = $("#log"), scene = $("#scene"), order = $("#order"), sendBtn = $("#sendBtn");
+// The speech bubble lives in the SVG so it stays beside his head at any window size; it sizes to its text.
+const bubble = {
+  set textContent(t) {
+    const txt = $("#speechText"), g = $("#speech");
+    txt.textContent = t || "";
+    if (!t) { g.setAttribute("opacity", "0"); return; }
+    const w = Math.max(80, Math.min(260, txt.getComputedTextLength() + 8));
+    $("#speechBox").setAttribute("d", `M500 300h${w}a18 18 0 0 1 18 18v34a18 18 0 0 1-18 18H520l-34 16 12-20a18 18 0 0 1-16-14v-34a18 18 0 0 1 18-18z`);
+    g.setAttribute("opacity", "1");
+  },
+};
+let busy = false, cur = null, curRaw = "", toolBox = null, asks = {}, lastBarkeep = null, greeting = "";
+
+const LINES = {
+  thinking: ["Hmm…", "Lemme think.", "Gimme a sec."],
+  working: ["On it.", "Checkin'.", "Pourin' one now."],
+  asking: ["Your call, pal.", "Need your OK on this one."],
+  done: ["Anything else?", "What else ya got?", "There ya go."],
+};
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+function setState(s) {
+  scene.classList.remove("idle", "thinking", "talking", "working", "asking");
+  scene.classList.add(s);
+  if (s === "talking") bubble.textContent = "";
+  else if (LINES[s]) bubble.textContent = pick(LINES[s]);
+}
+
+function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function inline(t) {
+  return esc(t)
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/(^|[^\w*])\*\*(?!\s)(.+?)\*\*(?![\w*])/g, "$1<b>$2</b>")
+    .replace(/\n/g, "<br>");
+}
+function md(raw) {
+  const parts = raw.split(/```[\w+-]*\n?/);
+  return parts.map((p, i) => i % 2 ? "<pre>" + esc(p.replace(/\n$/, "")) + "</pre>" : inline(p)).join("");
+}
+function scroll() { log.scrollTop = log.scrollHeight; }
+function add(cls, html) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  if (html !== undefined) d.innerHTML = html;
+  log.appendChild(d); scroll(); return d;
+}
+function barkeepSays(text) {
+  const d = add("keep", '<div class="who">M.O.E.</div><div class="body"></div>');
+  d.querySelector(".body").innerHTML = md(text);
+  return d;
+}
+
+function onEvent(ev) {
+  switch (ev.t) {
+    case "user":
+      cur = null; toolBox = null;
+      add("you").textContent = ev.text;
+      setBusy(true);
+      break;
+    case "state":
+      if (ev.s === "idle") { setState("idle"); bubble.textContent = pick(LINES.done); }
+      else if (ev.s === "thinking" && scene.classList.contains("talking")) { /* still talking: keep */ }
+      else setState(ev.s);
+      break;
+    case "say":
+      if (!cur) { cur = barkeepSays(""); curRaw = ""; toolBox = null; lastBarkeep = cur; }
+      curRaw += ev.text;
+      cur.querySelector(".body").innerHTML = md(curRaw.replace(/^\n+/, ""));
+      setState("talking"); scroll();
+      break;
+    case "tool": {
+      cur = null;
+      if (!toolBox) toolBox = add("tool");
+      const line = document.createElement("div");
+      const t = ev.text;
+      line.className = /^\$ |^python:|^(read|ls|search|edit|create|overwrite|fetch) |^web search /.test(t) ? "cmd"
+        : /^\s+\+/.test(t) ? "add" : /^\s+-/.test(t) ? "del" : "";
+      line.textContent = t;
+      toolBox.appendChild(line); toolBox.scrollTop = toolBox.scrollHeight; scroll();
+      break;
+    }
+    case "ask": showAsk(ev); break;
+    case "asked": closeAsk(ev); break;
+    case "stat": {
+      const target = lastBarkeep || add("keep");
+      const s = document.createElement("div"); s.className = "stat"; s.textContent = ev.text;
+      target.appendChild(s); scroll();
+      break;
+    }
+    case "error": add("err").textContent = "Something broke: " + ev.text; break;
+    case "done": cur = null; toolBox = null; lastBarkeep = null; setBusy(false); break;
+    case "switching":
+      add("note").textContent = ev.mode === "moonshine" ? "Swapping in the moonshine. Takes up to a minute…" : "Putting the house stuff back on. Takes up to a minute…";
+      setState("working"); bubble.textContent = "Swappin' kegs."; setBusy(true, true);
+      break;
+    case "mode":
+      showMode(ev.mode, ev.model, ev.ctx); setBusy(false); setState("idle");
+      if (ev.problem) add("err").textContent = ev.problem; else barkeepSays(ev.line);
+      break;
+    case "clear":
+      log.innerHTML = ""; cur = toolBox = lastBarkeep = null; asks = {};
+      barkeepSays(ev.greeting || greeting); setState("idle"); bubble.textContent = "Fresh tab. Go.";
+      break;
+  }
+}
+
+function showAsk(ev) {
+  // Copy the command (or file diff) he wants approved into the box itself, from its last command line on.
+  const what = document.createElement("div"); what.className = "what";
+  if (toolBox) {
+    const lines = [...toolBox.children];
+    let i = lines.length - 1;
+    while (i > 0 && lines[i].className !== "cmd") i--;
+    lines.slice(Math.max(i, 0)).forEach(l => what.appendChild(l.cloneNode(true)));
+  }
+  cur = null; toolBox = null;
+  const root = /AS ROOT/.test(ev.q);
+  const d = add("ask" + (root ? " root" : ""));
+  d.innerHTML = '<div><b>M.O.E. wants to do this.</b> ' +
+    (root ? '<span class="warn">' + esc(ev.q) + '</span>' : esc(ev.q)) + '</div>' +
+    '<div class="btns"><button class="btn yes" type="button">Run it</button>' +
+    '<button class="btn no" type="button">Don\'t</button>' +
+    '<button class="btn instead" type="button">Tell him something else…</button></div>';
+  if (what.childNodes.length) d.insertBefore(what, d.querySelector(".btns"));
+  const [yes, no, instead] = d.querySelectorAll("button");
+  const answer = (ok, text) => fetch("/api/answer", {method: "POST", headers: {"Content-Type": "application/json"},
+                                     body: JSON.stringify({id: ev.id, ok, instead: text || ""})});
+  yes.onclick = () => answer(true);
+  no.onclick = () => answer(false);
+  instead.onclick = () => {
+    const row = d.querySelector(".btns");
+    row.innerHTML = '<label class="sr" for="inst' + ev.id + '">What to do instead</label>' +
+      '<input id="inst' + ev.id + '" placeholder="Tell him what to do instead…">' +
+      '<button class="btn yes" type="button">Tell him</button>';
+    const inp = row.querySelector("input");
+    inp.focus();
+    const go = () => answer(false, inp.value);
+    row.querySelector("button").onclick = go;
+    inp.onkeydown = (e) => { if (e.key === "Enter") go(); };
+  };
+  asks[ev.id] = d;
+}
+function closeAsk(ev) {
+  const d = asks[ev.id]; if (!d) return;
+  d.classList.add("done");
+  const row = d.querySelector(".btns");
+  row.textContent = ev.ok ? "You said: run it." : ev.why ? "You said instead: " + ev.why : "You said: don't.";
+}
+
+let cwdText = "";
+function showMode(mode, model, ctx) {
+  const on = mode === "moonshine";
+  document.body.classList.toggle("moonshine", on);
+  $("#neonText").textContent = on ? "MOONSHINE" : "M.O.E.'S TAV250";
+  $("#openText").textContent = on ? "SHHH" : "OPEN";
+  $("#shine").setAttribute("aria-pressed", on);
+  $("#meta").textContent = model.replace(/(-\d+-of-\d+)?\.gguf$/, "") + " · " + Math.round(ctx / 1024) + "K tab · " + cwdText;
+}
+$("#shine").onclick = async () => {
+  const want = $("#shine").getAttribute("aria-pressed") === "true" ? "house" : "moonshine";
+  const r = await fetch("/api/mode", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mode: want})});
+  if (!r.ok) add("err").textContent = r.status === 409 ? "Hold on, I'm still on the last one." : "Couldn't switch (" + r.status + ").";
+};
+
+function setBusy(b, switching) {
+  busy = b;
+  $("#shine").disabled = b; sendBtn.disabled = !!(b && switching);
+  sendBtn.textContent = b ? "Stop" : "Order";
+  sendBtn.className = "btn " + (b ? "stop" : "send");
+  $("#fresh").disabled = b;
+}
+
+$("#orderForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (busy) { await fetch("/api/stop", {method: "POST"}); return; }
+  const text = order.value.trim();
+  if (!text) return;
+  order.value = "";
+  const r = await fetch("/api/send", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text})});
+  if (!r.ok) { add("err").textContent = r.status === 409 ? "Hold on, I'm still on the last one." : "Couldn't send that (" + r.status + ")."; order.value = text; }
+});
+order.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy) $("#orderForm").requestSubmit(); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && busy) fetch("/api/stop", {method: "POST"}); });
+$("#fresh").onclick = () => fetch("/api/clear", {method: "POST"});
+
+(async () => {
+  try {
+    const info = await (await fetch("/api/info")).json();
+    cwdText = info.cwd + (info.jail ? "" : " · bubblewrap is missing, so he asks before running Python");
+    showMode(info.mode, info.model, info.ctx);
+    $("#shine").hidden = !info.moonshine;   // only when its model is on this PC
+    greeting = info.greeting;
+  } catch (e) { $("#meta").textContent = "can't reach the bar's server"; }
+  let replayed = false;
+  const es = new EventSource("/api/events");
+  es.onmessage = (m) => onEvent(JSON.parse(m.data));
+  es.onopen = () => {
+    if (!replayed) { replayed = true; setTimeout(() => { if (!log.children.length) { barkeepSays(greeting); bubble.textContent = "Evenin'."; } }, 300); }
+  };
+  es.onerror = () => { $("#meta").textContent = "lost the connection to the bar's server; it may have closed"; };
+})();
+</script>
+</body>
+</html>

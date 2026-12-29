@@ -1,0 +1,26 @@
+name: Something went wrong
+description: Setup failed, he crashed, he got something wrong, or it just felt off.
+labels: [problem]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Tav! Plain words are fine. **Everything here is public**, so leave out passwords, private files and your real name if you'd rather.
+        If it's a security problem, please use [the private form](https://github.com/clifwallet/tav250/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes: {label: "What happened?", description: "What did you do, and what did you expect? A screenshot helps."}
+    validations: {required: true}
+  - type: dropdown
+    id: where
+    attributes: {label: "Where?", options: [Setup, The cartoon window, The terminal, His answers, Moonshine mode, Speed or memory, Removing him, Something else]}
+    validations: {required: true}
+  - type: dropdown
+    id: system
+    attributes: {label: Your system, options: [Bazzite, CachyOS, Another Linux]}
+    validations: {required: true}
+  - type: textarea
+    id: report
+    attributes:
+      label: Report (helps a lot, not required)
+      description: "Open a terminal and run `~/tav250/setup/test-report`. It saves `tav250-report.txt` in your home folder. Read it first, then drag it in here."
