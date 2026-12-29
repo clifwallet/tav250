@@ -78,6 +78,8 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
   <li><a href="#privacy">Privacy</a></li>
   <li><a href="#need">What you need</a></li>
   <li><a href="#install">Install</a></li>
+  <li><a href="#update">Update him</a></li>
+  <li><a href="#next">What's to come</a></li>
   <li><a href="#feedback">Tell us how it went</a></li>
   <li><a href="#remove">Remove him</a></li>
 </ul></div></nav>
@@ -95,6 +97,10 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
   </ul>
   <p>He can look around your system, find and edit files, write and run small programs, and look things up on the web. If you download the offline library, he can also search the CachyOS, Bazzite, Arch and BC-250 guides without internet.</p>
 
+  <h3>He can look at pictures</h3>
+  <p>Drop a picture on his window, paste one, or press <strong>Picture</strong>, then ask about it. Screenshots of errors, notes, menus and charts work well. In our own small test, 19 pictures asked about three times each, he got them all right. Real ones will be messier and he can misread them, so check anything important.</p>
+  <p>Pictures stay on your PC, in the same private folder as your chats. This works with the main model, not with the backup model or in Moonshine mode.</p>
+
   <h3>He asks first</h3>
   <p>When something would change your PC, you see the exact command or file change and pick what happens:</p>
   <div class="ask" role="img" aria-label="Example: Tav wants to run ujust update. The choices are Run it, Don't, and Tell him something else.">
@@ -102,6 +108,7 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
     <p><code>ujust update</code></p>
     <ul class="choices"><li>Run it</li><li>Don't</li><li>Tell him something else</li></ul>
   </div>
+  <p>Under a command he says in plain words what it does, like "Deletes 2 files. He can put this back if you ask him to undo it." Those words come from fixed rules, not from the AI, so a trick hidden in a web page can't change them. When the rules don't fully know a command, they say so.</p>
   <p>There is no "always yes" switch. Commands that only look at things, like checking free disk space, run without asking, but not on private files such as keys, passwords or browser data.</p>
   <p>He can undo his own file edits, and changes inside the folder you're working in. He can't undo everything a command does to your whole system.</p>
 </section>
@@ -113,7 +120,7 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
     <li><strong>He can't match the big online AIs.</strong> His model is shrunk a lot to fit on this board.</li>
     <li><strong>He can't share the board with a game or a busy browser.</strong> The main model needs most of the memory. If you open a normal browser with tabs, it can get pushed out. He then tells you and switches to a smaller backup model, if you downloaded it.</li>
     <li><strong>He can't start instantly.</strong> The model takes about a minute to load.</li>
-    <li><strong>He can't see your screen</strong>, look at pictures, or use your mouse.</li>
+    <li><strong>He can't see your screen</strong> or use your mouse. He only sees the pictures you give him.</li>
     <li><strong>He can't see your other computers.</strong> He only knows the PC he runs on.</li>
     <li><strong>He can't remember a very long chat in full.</strong> Older parts are dropped to make room. He keeps short facts between chats only if you say yes to saving them.</li>
   </ul>
@@ -122,6 +129,7 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
   <ul>
     <li>So far he has run on one BC-250, the author's. Yours may behave differently.</li>
     <li>The full setup was tested on a fresh Bazzite 45, before Moonshine was added to it. He also runs on the author's CachyOS, but a fresh setup there, with the memory change, hasn't been tried.</li>
+    <li>Pictures have only been tried on the author's CachyOS. Bazzite leaves less memory free, so a picture may be too much for it there. He then says so and switches to the backup model.</li>
     <li>Nobody outside the project has checked the security.</li>
     <li>The setup also comes in Portuguese and Spanish, but no native speaker has checked it yet.</li>
   </ul>
@@ -159,6 +167,7 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
   <p><strong>Your chats aren't sent to us or to any AI company.</strong> The model runs on your board. There's no account, no tracking and no usage reports.</p>
   <p>Some things do use the internet:</p>
   <ul>
+    <li><strong>Updates:</strong> he only looks for one when you press the button. That opens this page's site, on GitHub.</li>
     <li><strong>Web searches</strong> go to DuckDuckGo and can include words from your question. The sites he opens see your internet address, like in any browser. To turn the web off, start him with <code>BC250_OFFLINE=1 tav250</code>.</li>
     <li><strong>Downloads</strong> during setup come from GitHub, Hugging Face and the guides' own sites. The model files and the programs that run them are checked to make sure they arrived unchanged.</li>
     <li><strong>Commands you approve</strong> can do anything you could do yourself, including going online.</li>
@@ -172,7 +181,7 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
   <ul>
     <li>An AMD BC-250 with CachyOS or Bazzite.</li>
     <li>About 27 GB of free disk space, 39 GB with the backup model, or about 63 GB with Moonshine too.</li>
-    <li>Graphics memory set to 512 MB in the BIOS. Setup checks this and tells you where to find it.</li>
+    <li>Graphics memory set to 512 MB, which most BC-250 gaming guides recommend too. If yours is at 4, 6 or 8 GB, setup tells you how to change it.</li>
     <li>Firefox, for the cartoon window. Bazzite already has it. He also works in a terminal.</li>
   </ul>
 
@@ -191,12 +200,16 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
 
 <section id="install">
   <h2>Install</h2>
-  <p><strong><a href="tav250-alpha.tar.gz" download>Download Tav250 alpha</a></strong> (0.8 MB). The models are downloaded later, during setup.</p>
-  <p class="small">To check that it arrived unchanged, run <code>sha256sum tav250-alpha.tar.gz</code>. It should say:<br><code style="overflow-wrap:anywhere">732504478a95a680303780d417d89a8888033ca03ee1c23f0d897cc1470f04b9</code></p>
-  <p>It's an alpha, so back up anything you can't lose. Then open a terminal and type:</p>
+  <p>It's an alpha, so back up anything you can't lose. Then open a terminal, paste this line and press Enter:</p>
+<pre><code>curl -fsSL https://clifwallet.github.io/tav250/get.sh | bash</code></pre>
+  <p>It downloads Tav250 (0.8 MB), checks that it arrived unchanged, puts it in <code>~/tav250</code> and starts the setup. It doesn't use admin rights. You can <a href="get.sh">read it first</a>; it's short.</p>
+  <p>The models come next. The main one is 24 GB, which takes about 35 minutes on a 100 Mbit connection. If the setup asks you to restart, paste the same line again afterwards and it carries on.</p>
+  <details><summary>Rather do it by hand?</summary>
+  <p><a href="tav250-alpha.tar.gz" download>Download Tav250 alpha</a>. To check it, run <code>sha256sum tav250-alpha.tar.gz</code>. It should say:<br><code style="overflow-wrap:anywhere">77ddd181f7585792d2d38f3bb8033690e411396292d34f29a7d668c260eb9bb3</code></p>
 <pre><code>tar xzf ~/Downloads/tav250-alpha.tar.gz -C ~
 cd ~/tav250
 ./setup/wizard.py</code></pre>
+  </details>
   <p>The setup looks at your PC first, then explains each change and asks before making it.</p>
 
   <h3>What it changes</h3>
@@ -208,10 +221,31 @@ cd ~/tav250
   <p>It never touches overclocks, voltages, fans or locked cores and units.</p>
 </section>
 
+<section id="update">
+  <h2>Update him</h2>
+  <p>In his window, press <strong>Help</strong>, then <strong>Look for an update</strong>. He only looks when you press it.</p>
+  <p>No Help button yet, or using the terminal? Close Tav, then paste the same line you install him with:</p>
+<pre><code>curl -fsSL https://clifwallet.github.io/tav250/get.sh | bash</code></pre>
+  <p>Your models, chats and settings stay. It only downloads what's new, like the 338 MB he needs for pictures.</p>
+</section>
+
+<section id="next">
+  <h2>What's to come</h2>
+  <p>This is what we're working on. It's a plan, not a promise: something only ships if it passes our tests, and there are no dates.</p>
+  <ul>
+    <li><strong>Mini mode:</strong> a much smaller model, so you can keep a browser and other programs open next to him. He'd make more mistakes in it, and he'd still ask before he changes anything. We're choosing the model now.</li>
+    <li><strong>A Moonshine that's harder to trick:</strong> we're training it to ignore orders hidden in files and web pages.</li>
+    <li><strong>Pictures in Moonshine mode,</strong> if they fit in the board's memory.</li>
+    <li><strong>Moonshine on Bazzite:</strong> it still has to be tested there.</li>
+    <li><strong>More boards:</strong> fixes for whatever you run into. Your reports decide what comes first.</li>
+  </ul>
+  <p>Missing something? <a href="https://github.com/clifwallet/tav250/issues/new/choose">Tell us</a>.</p>
+</section>
+
 <section id="feedback">
   <h2>Tell us how it went</h2>
   <p>Good, bad or strange, we'd like to hear it. <strong><a href="https://github.com/clifwallet/tav250/issues/new/choose">Send a report on GitHub</a></strong>. You need a free GitHub account, and what you write there is public.</p>
-  <p>If something broke, this makes a file that helps find out why:</p>
+  <p>If something broke, press <strong>Help</strong> in his window, then <strong>Make the report</strong>. It shows you the report, and you choose whether to share it. If the window won't open, this makes the same report:</p>
 <pre><code>~/tav250/setup/test-report</code></pre>
   <p>It saves <code>tav250-report.txt</code> in your home folder, with your system details, versions and the last start of the model. Tav never sends it anywhere. Read it, then attach it yourself.</p>
   <p class="small">Found a security problem? Please use <a href="https://github.com/clifwallet/tav250/security/advisories/new">the private form</a>.</p>
