@@ -192,7 +192,7 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
 <section id="install">
   <h2>Install</h2>
   <p><strong><a href="tav250-alpha.tar.gz" download>Download Tav250 alpha</a></strong> (0.8 MB). The models are downloaded later, during setup.</p>
-  <p class="small">To check that it arrived unchanged, run <code>sha256sum tav250-alpha.tar.gz</code>. It should say:<br><code style="overflow-wrap:anywhere">3d4434c18a2208c384c080ad30e3f6433570f368ab6d5388d60fb1c44d92f100</code></p>
+  <p class="small">To check that it arrived unchanged, run <code>sha256sum tav250-alpha.tar.gz</code>. It should say:<br><code style="overflow-wrap:anywhere">732504478a95a680303780d417d89a8888033ca03ee1c23f0d897cc1470f04b9</code></p>
   <p>It's an alpha, so back up anything you can't lose. Then open a terminal and type:</p>
 <pre><code>tar xzf ~/Downloads/tav250-alpha.tar.gz -C ~
 cd ~/tav250
@@ -254,8 +254,12 @@ rm -rf ~/tav250</code></pre></li>
     <li><strong>BCQ quant format and quantizer</strong> by Trecto (Adan de Oliveira): <a href="https://github.com/Trecto34/bcq-quant">github.com/Trecto34/bcq-quant</a></li>
     <li><strong>llama.cpp</strong>, the engine for the backup model and Moonshine: <a href="https://github.com/ggml-org/llama.cpp">github.com/ggml-org/llama.cpp</a></li>
     <li><strong>Qwen4 and Qwen3.6</strong> by the Qwen team, the models themselves.</li>
-    <li><strong>The Moonshine model</strong> by OS-Software, a changed version of Qwen4.</li>
+    <li><strong>The backup model's small version</strong> by Unsloth: <a href="https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF">huggingface.co/unsloth</a></li>
+    <li><strong>The Moonshine model</strong> by OS-Software, a changed version of Qwen4: <a href="https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF">huggingface.co/OS-Software</a>. It was made with Heretic by p-e-w, from files by Unsloth and ISTA-DASLab.</li>
+    <li><strong>The guides in his offline library:</strong> the Arch Wiki, the CachyOS wiki, the Bazzite docs and elektricM's BC-250 community docs.</li>
+    <li><strong>The fonts</strong> Bangers, Fredoka and Patrick Hand, by their authors.</li>
   </ul>
+  <p>The full list, with links and licenses, is in <a href="https://github.com/clifwallet/tav250/blob/main/CREDITS.md">CREDITS.md</a>.</p>
 </section>
 
 </main>
