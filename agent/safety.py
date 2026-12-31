@@ -31,12 +31,12 @@ PRIVATE = [os.path.join(HOME, p) for p in (
     ".config/BraveSoftware", ".config/vivaldi", ".config/microsoft-edge", ".var/app/org.mozilla.firefox", ".var/app/com.opera.Opera",
     ".var/app/com.google.Chrome", ".var/app/com.brave.Browser", ".var/app/org.chromium.Chromium", ".var/app/org.mozilla.Thunderbird",
     ".var/app/com.vivaldi.Vivaldi", ".var/app/com.microsoft.Edge", ".var/app/io.gitlab.librewolf-community",
-    ".bash_history", ".zsh_history", ".histfile", ".python_history", ".local/share/fish", ".cache/bc250-agent", ".cache/tav250",
+    ".bash_history", ".zsh_history", ".histfile", ".python_history", ".local/share/fish", ".cache/bc250-agent", ".cache/tav250", ".config/tav250/server-key",
     ".claude", ".claude.json", ".local/share/opencode", ".config/qBittorrent", ".config/KeePassXC", ".config/Bitwarden",
     ".bitcoin", ".electrum", ".config/discord", ".config/Signal", ".local/share/TelegramDesktop", ".steam/steam/config",
     ".local/share/Steam/config")]
 PRIVATE_NAME = re.compile(
-    r"(^|/)(\.ssh|\.gnupg|\.netrc|\.git-credentials|\.env(\.[\w-]+)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(kdbx?|pem|key|p12|pfx|ovpn)|"
+    r"(^|/)(\.ssh|\.gnupg|\.netrc|\.git-credentials|\.env(\.(?!(?:example|sample|template|dist)(?:/|$))[\w-]+)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(kdbx?|pem|key|p12|pfx|ovpn)|"
     r"[^/]*_history|wallet\.dat|cookies\.sqlite|logins\.json|key4\.db|Login Data)(/|$)"
     r"|^/proc/([^/]+/)+(environ|mem|maps|fd|root|cwd)(/|$)|^/proc/kcore|^/etc/g?shadow-?$")
 
@@ -56,11 +56,27 @@ def is_private(path, cwd=None):
     return any(real == r or real.startswith(r + os.sep) for r in map(os.path.realpath, PRIVATE) if r != HOME)
 
 
-def holds_private(path, cwd=None):
-    """Would reading everything under this folder reach a private one?"""
+def private_files(top, hidden=True, limit=20000):
+    """Files under this folder that are private by their name (.env, keys). None if there's too much to look through.
+    Packages and git's own data are skipped: they hold public certificates by the dozen."""
+    out, n = [], 0
+    for d, ds, fs in os.walk(top):
+        ds[:] = [x for x in ds if x not in ("node_modules", "site-packages", ".git") and (hidden or not x.startswith("."))]
+        n += len(ds) + len(fs)
+        if n > limit:
+            return None
+        out += [os.path.join(d, f) for f in fs if (hidden or not f.startswith(".")) and PRIVATE_NAME.search("/" + f)]
+    return out
+
+
+def holds_private(path, cwd=None, names=False, hidden=True):
+    """Would reading everything under this folder reach a private one? names: or a file that's private by its name."""
     top = os.path.realpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(path)))
-    return top in ("/", "/proc") or top.startswith("/proc/") or any(
-        os.path.realpath(d).startswith(top.rstrip("/") + os.sep) and os.path.exists(d) for d in PRIVATE)
+    if top in ("/", "/proc") or top.startswith("/proc/"):
+        return True
+    if hidden and any(os.path.realpath(d).startswith(top.rstrip("/") + os.sep) and os.path.exists(d) for d in PRIVATE):
+        return True
+    return names and private_files(top, hidden) != []
 
 
 # ------------------------------------------------------------------ reading a shell command
@@ -189,13 +205,13 @@ def read_command(command):
 # ------------------------------------------------------------------ programs that only look
 # For each program: options that would change something, run another program, open a connection or write a file.
 # Short options match anywhere in a cluster (-ro); long ones match any shortening too (--outp), as the programs do.
-PLAIN = {"ls": "", "lsmem": "", "cat": "", "head": "", "tail": "", "wc": "", "df": "", "du": "", "free": "", "uname": "", "lscpu": "", "lsblk": "",
+PLAIN = {"ls": "", "lsmem": "", "cat": "", "head": "", "tail": "", "wc": " files0-from", "df": "", "du": " files0-from", "free": "", "uname": "", "lscpu": "", "lsblk": "",
          "lspci": "qQAHO", "lsusb": "", "sensors": "sc set config-file", "uptime": "", "whoami": "", "id": "", "pwd": "", "stat": "",
          "which": "", "echo": "", "printf": "", "cut": "", "tr": "", "nproc": "", "pgrep": "", "diff": "", "cmp": "", "md5sum": "",
          "sha256sum": "", "basename": "", "dirname": "", "realpath": "", "readlink": "", "lsmod": "", "findmnt": "", "cal": "",
          "column": "", "jq": "", "nl": "", "comm": "", "type": "", "true": "", "test": "", "strings": "", "grep": "",
-         "file": "CmzZ compile magic-file uncompress uncompress-noreport", "tree": "oR output", "date": "s set",
-         "rg": "z pre pre-glob hostname-bin search-zip", "sort": "oT output compress-program temporary-directory",
+         "file": "CfmzZ files-from compile magic-file uncompress uncompress-noreport", "tree": "oR output", "date": "s set",
+         "rg": "z pre pre-glob hostname-bin search-zip", "sort": "oT files0-from output compress-program temporary-directory",
          "ss": "KDE kill diag events", "lsof": "", "vmstat": "", "iostat": "", "mpstat": "", "glxinfo": "", "lsns": "", "locale": "",
          "vainfo": "", "journalctl": "HM host machine cursor-file vacuum-size vacuum-time vacuum-files rotate flush sync "
          "relinquish-var smart-relinquish-var setup-keys update-catalog"}
@@ -268,13 +284,25 @@ def _paths_ok(cmd, args, cwd):
     """No argument may point at something private."""
     if cmd in ("echo", "printf"):
         return True
-    recursive = cmd == "grep" and has_option(args, "rRd recursive dereference-recursive directories") or \
-        cmd == "rg" and has_option(args, ".u hidden unrestricted no-ignore")
+    hidden = cmd != "rg" or has_option(args, ".u hidden unrestricted no-ignore")
+    recursive = cmd == "rg" or cmd == "grep" and has_option(args, "rRd recursive dereference-recursive directories") or \
+        cmd == "diff" and has_option(args, "r recursive")
+    here = os.path.realpath(cwd or os.getcwd())
     places = []
     for a in args:
+        if a.startswith("~") and a[1:2] not in ("", "/"):
+            return False  # ~+ and ~user are places only the shell knows
         found = [a]
         if a.startswith("-"):
             found = [a.split("=", 1)[1]] if "=" in a else [a[a.index("/"):]] if "/" in a else []
+            if not a.startswith("--") and any(is_private(a[k:], cwd) for k in range(2, len(a))):
+                return False  # -f.env: the value sits right behind the letter
+        elif cmd == "git":
+            if ":" in a and is_private(a.split(":", 1)[1], cwd):
+                return False  # HEAD:.env
+            full = os.path.realpath(os.path.join(here, os.path.expanduser(a)))
+            if os.path.isdir(full) and not (full + os.sep).startswith(here + os.sep):
+                return False  # git diff reads whole folders outside the project
         for p in found:
             if getattr(a, "glob", False):
                 found_now = glob.glob(os.path.join(cwd or os.getcwd(), os.path.expanduser(p)), include_hidden=True)[:5000]
@@ -286,7 +314,7 @@ def _paths_ok(cmd, args, cwd):
             places.append(p)
     if recursive:
         there = [p for p in places if os.path.isdir(os.path.join(cwd or os.getcwd(), os.path.expanduser(p)))]
-        return not any(holds_private(p, cwd) for p in there or ["."])
+        return not any(holds_private(p, cwd, names=True, hidden=hidden) for p in there or ["."])
     return True
 
 
@@ -307,6 +335,8 @@ def _segment_ok(words, cwd):
     if any(getattr(a, "lead", False) for a in args) and cmd not in ("ls", "cat", "head", "wc", "stat", "du", "echo", "md5sum", "sha256sum"):
         return False  # *: a file named like an option would become one
     line = " ".join(args)
+    if cmd == "jq" and (re.search(r"\b(import|include)\b", line) or has_option(args, "L library-path")):
+        return False  # its modules can read files from anywhere
     if cmd in PLAIN:
         return not has_option(args, PLAIN[cmd])
     if cmd in EXACT:
@@ -321,7 +351,7 @@ def _segment_ok(words, cwd):
             return False
         return all(not a.startswith("-") or a in extra.split() for a in args[1:])
     if cmd == "ps":  # `ps e` prints programs' environment, which can hold passwords
-        return not any(re.fullmatch(r"[aAcefghjklmnorSTtuUvwxXZ]*e[aAcefghjklmnorSTtuUvwxXZ]*", a) for a in args)
+        return "environ" not in line.lower() and not any(re.fullmatch(r"[aAcefghjklmnorSTtuUvwxXZ]*e[aAcefghjklmnorSTtuUvwxXZ]*", a) for a in args)
     if cmd == "seq":
         return all(re.fullmatch(r"-?\d{1,6}", a) for a in args)
     if cmd == "getent":
@@ -335,7 +365,7 @@ def _segment_ok(words, cwd):
         return not has_option(args, "HM host machine root image") and bool(rest) and (
             rest[0] in SYSTEMCTL or set(rest) <= {"--failed", "--all", "--no-pager", "--no-legend", "--plain"})
     if cmd == "git":
-        return bool(args) and args[0] in GIT and not has_option(args[1:], "O output ext-diff textconv show-signature") and repo_is_plain(cwd)
+        return bool(args) and args[0] in GIT and not has_option(args[1:], "O output ext-diff textconv show-signature no-index") and repo_is_plain(cwd)
     return False
 
 
@@ -387,11 +417,16 @@ def _lock(network):
     os.close(dev)
 
 
+def clean_env():
+    """The environment without anything that looks like a password or a key."""
+    return {k: v for k, v in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASS|CREDENTIAL|COOKIE", k, re.I)}
+
+
 def look_only(command):
     """(preexec function, environment) for a command that runs without asking."""
     segs = read_command(command) or []
     names = {w[0] for w, _ in segs if w}
-    env = {k: v for k, v in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASS|CREDENTIAL|COOKIE", k, re.I)}
+    env = clean_env()
     env.pop("RIPGREP_CONFIG_PATH", None)
     env.update(GIT_CONFIG_COUNT="4", GIT_CONFIG_KEY_0="core.fsmonitor", GIT_CONFIG_VALUE_0="false", GIT_CONFIG_KEY_1="core.hooksPath",
                GIT_CONFIG_VALUE_1="/dev/null", GIT_CONFIG_KEY_2="diff.ignoreSubmodules", GIT_CONFIG_VALUE_2="all",

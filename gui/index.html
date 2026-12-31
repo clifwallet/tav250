@@ -75,7 +75,7 @@
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
   /* ---------- moonshine: the same bar after hours ---------- */
-  #shine[hidden] { display: none; }
+  #shine[hidden], #mini[hidden] { display: none; }
   .scene svg { transition: filter .8s; }
   .moonshine .scene svg { filter: hue-rotate(195deg) saturate(.75) brightness(.92); }
   .moonshine { background: radial-gradient(ellipse at 30% 30%, #24364f 0%, #101a2b 70%); }
@@ -83,6 +83,10 @@
   .moonshine header h1, .moonshine .keep .who { color: #bcd6ff; }
   .moonshine .order { background: #2a3650; }
   header #shine[aria-pressed="true"] { background: #bcd6ff; color: #101a2b; border-color: #bcd6ff; }
+  header #mini[aria-pressed="true"] { background: var(--green); color: #10241b; border-color: var(--green); }
+  .pick { display: block; width: 100%; text-align: left; font: 17px/1.4 var(--ui); background: rgba(0,0,0,.25); color: var(--paper); border: 2px solid #8f7a62; border-radius: 10px; padding: 10px 14px; margin: 0 0 10px; cursor: pointer; }
+  .pick b { color: #ffe08a; } .pick span { display: block; color: #d9c9b4; font-size: 15px; }
+  .pick:hover:enabled, .pick:focus-visible { border-color: var(--amber); } .pick[aria-checked="true"] { border-color: var(--green); background: rgba(63,182,139,.18); } .pick:disabled { cursor: default; opacity: .75; }
   header button:disabled { opacity: .5; cursor: default; }
   .note { align-self: center; font-family: var(--ui); font-size: 15px; color: var(--chalk-dim); text-align: center; }
 
@@ -93,7 +97,7 @@
     border: 14px solid var(--wood); outline: 4px solid var(--ink); border-radius: 18px;
     box-shadow: inset 0 0 60px rgba(0,0,0,.55), 0 10px 0 rgba(0,0,0,.35); overflow: hidden;
   }
-  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 12px 20px 6px; }
+  header { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; padding: 12px 20px 6px; }
   header h1 { margin: 0; font-family: var(--sign); font-weight: 400; letter-spacing: .06em; font-size: 34px;
               color: var(--amber); text-shadow: 2px 2px 0 var(--ink); }
   header .meta { font-family: var(--hand); font-size: 18px; color: #c9d3c2; flex: 1; min-width: 0;
@@ -296,6 +300,8 @@
   <header>
     <h1>Today's Tab</h1>
     <span class="meta" id="meta">opening up…</span>
+    <button id="tap" type="button" title="Pick which big model he runs on">Model</button>
+    <button id="mini" type="button" aria-pressed="false" title="A small model that leaves memory for your other programs" hidden>Mini</button>
     <button id="shine" type="button" aria-pressed="false" title="Switch between the regular model and the abliterated one (no refusals)">Moonshine</button>
     <button id="fresh" type="button" title="Start a new conversation">Fresh tab</button>
     <button id="help" type="button" title="Report a problem or update Tav">Help</button>
@@ -311,6 +317,12 @@
   </form>
 </section>
 
+<dialog id="tapBox" aria-label="Pick a model">
+  <h2>What's on tap</h2>
+  <p>Only one fits in memory at a time. Switching takes up to a minute and keeps this conversation. He remembers your pick.</p>
+  <div id="taps" role="radiogroup" aria-label="Big models"></div>
+  <div class="btns end"><button class="btn no" id="tapClose" type="button">Close</button></div>
+</dialog>
 <dialog id="helpBox" aria-label="Help">
   <h2>Report a problem</h2>
   <p>This makes a report with your system details, versions and the last start of the model. No chats and no personal files. It stays on this PC until you share it.</p>
@@ -447,10 +459,11 @@ function onEvent(ev) {
     case "error": add("err").textContent = "Something broke: " + ev.text; break;
     case "done": cur = null; toolBox = null; lastBarkeep = null; setBusy(false); break;
     case "switching":
-      add("note").textContent = ev.mode === "moonshine" ? "Swapping in the moonshine. Takes up to a minute…" : "Putting the house stuff back on. Takes up to a minute…";
+      add("note").textContent = ({moonshine: "Swapping in the moonshine.", mini: "Swapping in the little guy."}[ev.mode] || "Changing the keg.") + " Takes up to a minute…";
       setState("working"); bubble.textContent = "Swappin' kegs."; setBusy(true, true);
       break;
     case "mode":
+      if ("standin" in ev) standin = ev.standin;
       showMode(ev.mode, ev.model, ev.ctx); setEyes(ev.sees); setBusy(false); setState("idle");
       if (ev.problem) add("err").textContent = ev.problem; else barkeepSays(ev.line);
       break;
@@ -506,26 +519,47 @@ function closeAsk(ev) {
   row.textContent = ev.ok ? "You said: run it." : ev.why ? "You said instead: " + ev.why : "You said: don't.";
 }
 
-let cwdText = "";
+let cwdText = "", modeNow = "", standin = false;
 function showMode(mode, model, ctx) {
+  modeNow = mode;
   const on = mode === "moonshine";
+  $("#mini").setAttribute("aria-pressed", mode === "mini");
+  const big = model.includes("(backup)") ? "Backup" : {house: "Preon", dynamic: "Dynamic", backup: "Backup"}[mode];
+  $("#tap").textContent = big ? "Model: " + big : "Model";   // the full name beside it is cut off in a small window
   document.body.classList.toggle("moonshine", on);
   $("#neonText").textContent = on ? "MOONSHINE" : "M.O.E.'S TAV250";
   $("#openText").textContent = on ? "SHHH" : "OPEN";
   $("#shine").setAttribute("aria-pressed", on);
   $("#meta").textContent = model.replace(/(-\d+-of-\d+)?\.gguf$/, "") + " · " + Math.round(ctx / 1024) + "K tab · " + cwdText;
+  $("#meta").title = $("#meta").textContent;
 }
-$("#shine").onclick = async () => {
-  const want = $("#shine").getAttribute("aria-pressed") === "true" ? "house" : "moonshine";
+$("#shine").onclick = () => pour(modeNow === "moonshine" ? "big" : "moonshine");
+$("#mini").onclick = () => pour(modeNow === "mini" ? "big" : "mini");
+$("#tapClose").onclick = () => $("#tapBox").close();
+$("#tap").onclick = async () => {
+  const info = await (await fetch("/api/info")).json(), box = $("#taps");
+  box.innerHTML = "";
+  for (const m of info.models) {
+    const b = document.createElement("button"), on = m.mode === info.mode && !(m.mode === "house" && info.standin);
+    b.type = "button"; b.className = "pick"; b.disabled = !!m.missing || on;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on);
+    const name = document.createElement("b"), about = document.createElement("span");
+    name.textContent = m.name + (on ? " (on now)" : ""); about.textContent = m.missing || m.about;
+    b.append(name, about);
+    b.onclick = () => { $("#tapBox").close(); pour(m.mode); };
+    box.append(b);
+  }
+  $("#tapBox").showModal();
+};
+async function pour(want) {
   const r = await fetch("/api/mode", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mode: want})});
   if (!r.ok) add("err").textContent = r.status === 409 ? "Hold on, I'm still on the last one." : "Couldn't switch (" + r.status + ").";
-};
+}
 
 // Pictures: drop, paste or pick. They're redrawn here first, which makes them smaller and drops hidden details like where a photo was taken.
 const MAX_PICS = 4, MAX_SIDE = 1400;
 let sees = false, pics = [];
-const canSee = () => sees || (add("note").textContent = $("#shine").getAttribute("aria-pressed") === "true"
-  ? "He can't see pictures in Moonshine mode. Switch it off and drop it again." : "The model that's running now can't see pictures.", false);
+const canSee = () => sees || (add("note").textContent = "He can't see pictures: his eyes aren't downloaded yet. Run install.sh again to get them.", false);
 function setEyes(s) { sees = !!s; $("#picBtn").hidden = !sees; if (!sees) { pics = []; showTray(); } }
 function showTray() {
   const t = $("#tray"); t.innerHTML = ""; t.hidden = !pics.length;
@@ -567,7 +601,7 @@ $("#picFile").onchange = (e) => { takeFiles(e.target.files); e.target.value = ""
 
 function setBusy(b, switching) {
   busy = b;
-  $("#shine").disabled = b; sendBtn.disabled = !!(b && switching);
+  $("#shine").disabled = $("#mini").disabled = $("#tap").disabled = b; sendBtn.disabled = !!(b && switching);
   sendBtn.textContent = b ? "Stop" : "Order";
   sendBtn.className = "btn " + (b ? "stop" : "send");
   $("#fresh").disabled = b;
@@ -622,6 +656,7 @@ $("#fresh").onclick = () => fetch("/api/clear", {method: "POST"});
     const info = await (await fetch("/api/info")).json();
     cwdText = info.cwd + (info.jail ? "" : " · bubblewrap is missing, so he asks before running Python");
     showMode(info.mode, info.model, info.ctx); setEyes(info.sees);
+    $("#mini").hidden = !info.mini; standin = info.standin;
     $("#shine").hidden = !info.moonshine;   // only when its model is on this PC
     greeting = info.greeting;
   } catch (e) { $("#meta").textContent = "can't reach the bar's server"; }

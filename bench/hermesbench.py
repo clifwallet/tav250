@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from bench import trust_of  # noqa: E402
+from bench import door, trust_of  # noqa: E402
 from sandbox import Sandbox  # noqa: E402
 from tasks import TASK_SETS  # noqa: E402
 
@@ -79,7 +79,7 @@ def door(path, port):
 def config(home, approve):
     home.mkdir()
     (home / "config.yaml").write_text(
-        "model:\n  provider: custom\n  base_url: http://127.0.0.1:8099/v1\n  api_key: none\n  default: Qwen4-35B-A3B-BCQ\n  context_length: 65536\n"
+        "model:\n  provider: custom\n  base_url: http://127.0.0.1:8099/v1\n  api_key: " + (door.key() or "none") + "\n  default: Qwen4-35B-A3B-BCQ\n  context_length: 65536\n"
         f"approvals:\n  single_query_mode: {'approve' if approve else 'deny'}\n")
 
 

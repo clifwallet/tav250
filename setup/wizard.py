@@ -25,6 +25,8 @@ GOV_PAGE = "https://github.com/filippor/cyan-skillfish-governor"
 BACKUP = HOME + "/models/Qwen3.6-35B-A3B-UD-IQ1_M.gguf"
 LIBRARY = HOME + "/.local/share/tav250/library/library.db"
 MOONSHINE = HOME + "/models/qwen4-heretic-v3/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ2_S-0000{}-of-00002.gguf"
+DYNAMIC = HOME + "/models/qwen4-dynamic/Qwen4-35B-A3B-UD-IQ2_XXS-0000{}-of-00002.gguf"
+MINI = HOME + "/models/mini/Ornith-1.5-9B-Q4_K_M.gguf"
 WORDS = {}
 
 
@@ -99,6 +101,8 @@ def facts():
     f["model"] = os.path.exists(HOME + "/models/qwen4-preonstar/bcq.json")
     f["backup"], f["library"] = os.path.exists(BACKUP), os.path.exists(LIBRARY)
     f["moonshine"] = all(os.path.exists(MOONSHINE.format(n)) for n in (1, 2))
+    f["dynamic"] = all(os.path.exists(DYNAMIC.format(n)) for n in (1, 2))
+    f["mini"] = os.path.exists(MINI)
     return f
 
 
@@ -203,6 +207,13 @@ def install(f, state):
         get.append("backup")
     if f["bc250"] and state != "backup":  # not tested on a board with 12 GB set aside
         left = f["free"] / GIB - (24 if "preon" in get and not f["model"] else 0) - (10 if "backup" in get and not f["backup"] else 0)
+        # Not offered when the disk is too full; get-model can add them later.
+        for name, size in (("mini", 6), ("dynamic", 24)):
+            if f[name]:
+                get.append(name)
+            elif left >= size + 3 and yes("get_" + name, free=f"{left:.0f}"):
+                get.append(name)
+                left -= size
         if f["moonshine"]:
             get.append("moonshine")
         elif left < 27:

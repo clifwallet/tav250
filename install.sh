@@ -5,6 +5,8 @@
 #   - the tav250 command in ~/.local/bin, and two app-menu entries (cartoon window, terminal)
 #   - PreonStar (a faster engine made for the BC-250) with its 24 GB model, the 10 GB backup model for llama.cpp, and
 #     the offline Linux library, each only if you say yes
+#   - two more models, each only if you say yes: a small one for mini mode (with its own menu entry), and the dynamic
+#     Qwen4, a big one to swap to by hand
 #   - Moonshine, a second 24 GB model that refuses far less, only if you say yes
 #   - "BC-250 Profile": two buttons, Game and AI, for the GPU's clock range (needs cyan-skillfish-governor-smu)
 # Then it runs the offline tests. Run it again any time; it skips what's already done.
@@ -31,7 +33,7 @@ ask() {  # question, name: the setup wizard asks in the user's language and pass
 }
 
 if [ "${1:-}" = --uninstall ]; then
-  rm -f "$BIN/tav250" "$BIN/bc250-profile" "$APPS/bc250-profile.desktop" "$APPS/bc250-agent.desktop" "$APPS/tav250-terminal.desktop"
+  rm -f "$BIN/tav250" "$BIN/bc250-profile" "$APPS/bc250-profile.desktop" "$APPS/bc250-agent.desktop" "$APPS/tav250-terminal.desktop" "$APPS/tav250-mini.desktop" "$HOME/.config/tav250/model" "$HOME/.config/tav250/server-key"
   rm -rf "$HOME/.local/share/tav250"
   echo "Removed the tav250 command, the menu entries, the downloaded engines and the library. The models in ~/models are kept."
   exit 0
@@ -145,6 +147,30 @@ else
   echo "Skipped. Later: $REPO/bench/fetch.sh $MODEL_REPO $MODEL"
 fi
 
+extra() {  # name, file it needs
+  if [ -f "$HOME/models/$2" ]; then
+    agent/get-model "$1" || echo "That didn't finish. Later: $REPO/agent/get-model $1   (it resumes)"
+  elif [[ " ${TAV250_GET:-} " == *" other "* ]]; then
+    echo "Left out: only tested on the BC-250."
+  elif ask "Download it now, checksum-checked?" "$1"; then
+    agent/get-model "$1" || echo "That didn't finish. Later: $REPO/agent/get-model $1   (it resumes)"
+  else
+    echo "Skipped. Later: $REPO/agent/get-model $1"
+  fi
+}
+if [ -f "$HOME/models/$MODEL" ] && [[ " ${TAV250_GET:-} " != *" other "* ]]; then  # what the backup sees pictures with, 0.6 GB
+  agent/get-model eyes || echo "He works without them. Later: $REPO/agent/get-model eyes"
+fi
+
+say "Mini mode's small model (leaves memory free for other programs; about 6 GB)"
+extra mini "mini/Ornith-1.5-9B-Q4_K_M.gguf"
+if [ -f "$HOME/models/mini/Ornith-1.5-9B-Q4_K_M.gguf" ]; then
+  entry tav250-mini.desktop "M.O.E.'S Tav250 (mini)" "The small model, so you can use the PC for other things too" " --gui --mini" false
+fi
+
+say "Dynamic Qwen4 (another big model, picked by hand with the Model button; 24 GB more)"
+extra dynamic "qwen4-dynamic/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+
 say "Moonshine (a changed Qwen4 that refuses far less; 24 GB more; he still asks before he changes anything)"
 if [ -f "$HOME/models/qwen4-heretic-v3/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ2_S-00002-of-00002.gguf" ]; then
   agent/get-moonshine || echo "That didn't finish. Later: $REPO/agent/get-moonshine   (it resumes)"
@@ -166,7 +192,7 @@ else
 fi
 
 say "Offline tests"
-for t in "agent:tools" "agent:safety" "agent:plain" "agent:revive" "agent:launch" "profiles:profile" "setup:setup"; do
+for t in "agent:tools" "agent:safety" "agent:plain" "agent:revive" "agent:launch" "agent:modes" "gui:window" "profiles:profile" "setup:setup"; do
   f=${t%%:*}/test_${t##*:}.py; [ "$t" = agent:tools ] && f=agent/test_agent.py
   printf '%s: %s\n' "${t##*:}" "$(python3 "$f" 2>/dev/null | tail -1)"
 done

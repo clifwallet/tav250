@@ -134,7 +134,7 @@ check("every message used exists", {u for u in used if not u.endswith('_')} <= w
 check("every memory state has a message", all("check_" + s in words["en"] for s in ("ok", "backup", "vram", "limit", "restart", "manual")))
 tmp = tempfile.TemporaryDirectory()
 W.STATE = tmp.name + "/s/setup.json"
-f = {**base, "vram": .5 * G, "gtt": 7.5 * G, "bc250": True, "cc": False, "profile": False, "os": "x", "free": 9 * G, "model": False, "card": 0, "backup": False, "library": False, "moonshine": False}
+f = {**base, "vram": .5 * G, "gtt": 7.5 * G, "bc250": True, "cc": False, "profile": False, "os": "x", "free": 9 * G, "model": False, "card": 0, "backup": False, "library": False, "moonshine": False, "dynamic": False, "mini": False}
 
 
 def play(answers, facts):
@@ -179,14 +179,16 @@ def choices(answers, facts):
 
 W2 = module("wizard2", HERE + "/wizard.py")
 W2.load("en")
-got, asked = choices([], {"model": True, "backup": True, "library": True, "moonshine": True})
-check("everything there already: nothing is asked again", got == ["preon", "backup", "moonshine", "library"] and not asked)
-got, asked = choices(["yes", "no", "yes", "no"], {})
+got, asked = choices([], {"model": True, "backup": True, "library": True, "moonshine": True, "dynamic": True, "mini": True})
+check("everything there already: nothing is asked again", got == ["preon", "backup", "mini", "dynamic", "moonshine", "library"] and not asked)
+got, asked = choices(["yes", "no", "no", "no", "yes", "no"], {})
 check("Moonshine: offered, and says what it is", got == ["preon", "moonshine"] and "turns down far fewer" in asked)
-got, asked = choices(["yes", "yes", "no"], {"free": 55 * G})
-check("Moonshine: not offered when the disk would fill up", got == ["preon", "backup"] and "Moonshine" not in asked)
+got, asked = choices(["yes", "yes", "yes", "no"], {"free": 55 * G})
+check("Moonshine: not offered when the disk would fill up", got == ["preon", "backup", "mini"] and "Moonshine" not in asked and "dynamic" not in asked)
+got, asked = choices(["yes", "no", "yes", "yes", "no"], {"free": 80 * G})
+check("each yes counts against the disk space left", got == ["preon", "mini", "dynamic"] and "Moonshine" not in asked)
 got, asked = choices(["yes", "no"], {"bc250": False, "card": 8 * G})
-check("another PC: only the small model, not called a backup", got == ["other", "backup"] and "backup" not in asked and "24 GB" not in asked and "Moonshine" not in asked)
+check("another PC: only the small model, not called a backup", got == ["other", "backup"] and "backup" not in asked and "24 GB" not in asked and "Moonshine" not in asked and "mini mode" not in asked)
 said = quiet(W2.report, {**f, "bc250": False})
 check("another PC: no BC-250 memory numbers, no BC-250 advice", "0.0 GB" not in said and quiet(W2.extras, {**f, "bc250": False}) == "")
 print("\n" + (f"{fails} FAILED" if fails else "all ok"))

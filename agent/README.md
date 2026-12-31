@@ -12,6 +12,7 @@ first word appears. This agent sends about 1.5K.
 
 ```bash
 bc250-agent              # starts the model (or reuses a running one) and opens the agent in this folder
+bc250-agent --mini       # the small model, so other programs still fit (bc250-agent --big for the big one)
 bc250-agent -p "question"   # one question, then exit (commands and edits are declined: nobody to approve)
 ```
 
@@ -29,6 +30,11 @@ The launcher uses `LLAMA_SERVER` if set, else the llama.cpp that `install.sh` do
 runs Qwen3.6 on llama.cpp. `TAV250_ENGINE=llama` forces that. Moonshine mode always uses llama.cpp (b12971 or newer)
 and its own model, which `agent/get-moonshine` downloads (24 GB, checksum-checked).
 
+**Switching.** `/model` lists the big models (PreonStar, the dynamic Qwen4, the Qwen3.6 backup) and `/model 2` picks one; the pick is kept in
+`~/.config/tav250/model`. `/mini` loads the small model and `/big` goes back. If a model won't start, the one before it comes back.
+`agent/get-model dynamic|mini` downloads the two extra ones with their eyes for pictures, checksum-checked; `get-model eyes` gets the backup's.
+On llama.cpp the eyes stay on the SSD until the first picture; then the model is started again with them (`TAV250_LOOK=1`). In Moonshine mode the tab is 24K from then on.
+
 Inside, type `/help` to see the commands. Paste multi-line text directly. Ctrl-C stops a reply, and Ctrl-D quits.
 Put project notes in an `AGENT.md` in the folder and the agent reads them at start.
 
@@ -38,7 +44,7 @@ Settings (environment variables for the launcher):
 |---|---|---|
 | `LLM_MODEL` | `~/models/Qwen3.6-35B-A3B-UD-IQ1_M.gguf` | The llama.cpp model file; setting it also turns PreonStar off |
 | `TAV250_ENGINE` | unset | `llama` uses llama.cpp even if PreonStar is installed |
-| `LLM_CTX` | `32768` on PreonStar, `49152` on llama.cpp | Context length |
+| `LLM_CTX` | `32768` on PreonStar, the dynamic Qwen4 and mini; `49152` on the others | Context length |
 | `LLM_THINK_BUDGET` | `1024` | Thinking token cap |
 | `LLM_PORT` | `8088` | Server port |
 | `LLAMA_SERVER` | see above | Path to the `llama-server` to start |
@@ -90,7 +96,7 @@ Bazzite support is tested by forcing the pack on CachyOS (`bench/tasks/os1.py`);
   - There is no auto-approve mode on purpose.
 - **Python jail (bubblewrap):**
   - The system is read-only and the project folder is read-only.
-  - Home and /tmp are empty. The only writable folder is the session folder.
+  - Home and /tmp are empty. The only writable folder it keeps is `work/` in the session folder. `.env` files and keys in the project can't be read.
   - No network. CPU, memory and file-size limits apply.
   - The model computes and inspects data with it, and changes files only through the approved tools.
 - **Guards measured in `bench/`:**
@@ -110,4 +116,7 @@ Bazzite support is tested by forcing the pack on CachyOS (`bench/tasks/os1.py`);
 `python3 agent/test_agent.py` runs the offline checks: the read-only command list, the tools, the jail and
 paste handling. It doesn't need a model server.
 `python3 agent/test_safety.py` checks that known tricks still ask first and that the kernel lock holds.
+`python3 agent/test_door.py` checks the model server's password (`door.py`). To use the server from another program, give it the key in
+`~/.config/tav250/server-key` (as `Authorization: Bearer ...`).
+`python3 gui/test_window.py` checks the window's server, the Stop button, and that Python can't get out of its jail.
 `python3 agent/test_plain.py` checks the plain words shown under a command (`plain.py`: fixed rules, never the model).

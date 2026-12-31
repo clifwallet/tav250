@@ -29,6 +29,7 @@ import bc250_agent as A  # noqa: E402
 
 # The page does its own styling: no terminal colors or labels in the text we forward.
 A.TTY = False
+A.DIFF_LINES = 2000  # the box scrolls
 for name in ("DIM", "BOLD", "CYAN", "YEL", "RED", "GRN", "RST", "MAG", "BARKEEP"):
     setattr(A, name, "")
 
@@ -60,19 +61,25 @@ class Events:
     """Everything that happened, in order. The page replays it on (re)connect, so a reload keeps the tab."""
 
     def __init__(self):
-        self.items, self.cond = [], threading.Condition()
+        self.items, self.base, self.cond = [], 0, threading.Condition()
 
     def emit(self, **ev):
         with self.cond:
-            ev["n"] = len(self.items)
+            ev["n"] = self.base + len(self.items)
             self.items.append(ev)
             self.cond.notify_all()
 
+    def forget(self):
+        """A fresh tab: what's gone from the page doesn't have to stay in memory, least of all pictures."""
+        with self.cond:
+            self.base += len(self.items)
+            self.items = []
+
     def since(self, n, timeout=15):
         with self.cond:
-            if n >= len(self.items):
+            if n >= self.base + len(self.items):
                 self.cond.wait(timeout)
-            return self.items[n:]
+            return self.items[max(0, n - self.base):]
 
 
 EV = Events()
@@ -122,8 +129,19 @@ class GuiAgent(A.Agent):
         super().__init__(*a, **k)
         self.phase, self.answer, self.answered, self.ask_id = "tool", None, threading.Event(), 0
         self.busy, self.worker, self.stopping = False, None, False
+        self.gate = threading.Lock()
+
+    def claim(self):
+        """Take the one place at the bar. False if he's busy: two quick clicks can't both get it."""
+        with self.gate:
+            if self.busy:
+                return False
+            self.busy = True
+            return True
 
     def stream(self, tools):
+        if self.stopping:  # Stop ended a command: the next answer doesn't start either
+            raise KeyboardInterrupt
         sys.stdout.flush()
         self.phase = "reply"
         EV.emit(t="state", s="thinking")
@@ -167,6 +185,13 @@ class GuiAgent(A.Agent):
             EV.emit(t="done")
             EV.emit(t="state", s="idle")
 
+    def fetch_eyes(self):
+        worker, self.worker = self.worker, None  # Stop waits until the model is back
+        try:
+            return super().fetch_eyes()
+        finally:
+            self.worker = worker
+
     def watch(self):
         """The memory guard can stop the model while he's idle, e.g. when a browser opens. Load the backup now, not at the next question."""
         parent = os.getppid()
@@ -175,15 +200,14 @@ class GuiAgent(A.Agent):
             if self.busy or A.modes.running()[0] is not None:
                 continue
             mode = A.modes.died(self.url, self.mode)
-            if not mode or self.busy or os.getppid() != parent:
+            if not mode or os.getppid() != parent or not self.claim():
                 continue
-            self.busy = True
             try:
                 EV.emit(t="tool", text="Another program needed the memory, so my model was stopped. Loading one that fits, up to a minute...")
                 back, note = A.modes.revive(self.url, mode)
                 if back:
                     self.look_up_model()
-                    EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, sees=self.sees, problem=None, line=(note + " " if note else "") + "Ready again.")
+                    EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, sees=self.can_see(), problem=None, line=(note + " " if note else "") + "Ready again.")
                 else:
                     EV.emit(t="error", text=f"I couldn't start the model again ({note}). Close the browser or a game, then reopen me.")
                     return
@@ -201,28 +225,23 @@ class GuiAgent(A.Agent):
             problem = f"The model server is down: {e}. Close the bar and open it again."
         finally:
             self.busy, self.worker = False, None
-            EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, sees=self.sees, problem=problem,
-                    line=None if problem else A.MODE_LINES[mode])
+            EV.emit(t="mode", mode=self.mode, model=self.label(), ctx=self.n_ctx, sees=self.can_see(), problem=problem,
+                    line=None if problem else A.MODE_LINES[mode], big=A.modes.big(), standin=A.modes.on_backup())
 
     def stop(self):
         """Like Ctrl-C in the terminal: kill any running command, then interrupt the worker thread."""
-        if not (self.busy and self.worker):
+        worker = self.worker
+        if not (self.busy and worker and worker.ident):
             return
         self.stopping = True
         self.answer = (False, "")
         self.answered.set()
-        me = os.getpid()
-        for pid in os.listdir("/proc"):
-            if not pid.isdigit():
-                continue
+        for pid in list(A.RUNNING):  # not every child: after a switch the model server is one too (found 2026-12-30)
             try:
-                with open(f"/proc/{pid}/stat") as f:
-                    ppid = int(f.read().rsplit(")", 1)[1].split()[1])
-                if ppid == me:
-                    os.killpg(int(pid), signal.SIGKILL)
-            except (OSError, ValueError, IndexError):
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
                 pass
-        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.worker.ident),
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(worker.ident),
                                                    ctypes.py_object(KeyboardInterrupt))
 
 
@@ -328,8 +347,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/fonts/") and re.fullmatch(r"/fonts/[A-Za-z0-9_.\-\[\],]+\.ttf", path):
             return self.file(path[1:], "font/ttf")
         if path == "/api/info":
-            return self.send(200, {"model": AGENT.label(), "mode": AGENT.mode, "ctx": AGENT.n_ctx, "sees": AGENT.sees, "cwd": AGENT.cwd.replace(A.HOME, "~", 1),
-                                   "greeting": random.choice(GREETINGS), "jail": AGENT.jail, "moonshine": A.modes.missing("moonshine") is None})
+            return self.send(200, {"model": AGENT.label(), "mode": AGENT.mode, "ctx": AGENT.n_ctx, "sees": AGENT.can_see(), "cwd": AGENT.cwd.replace(A.HOME, "~", 1),
+                                   "greeting": random.choice(GREETINGS), "jail": AGENT.jail, "moonshine": A.modes.missing("moonshine") is None,
+                                   "mini": A.modes.missing("mini") is None, "big": A.modes.big(), "models": A.modes.choices(), "standin": A.modes.on_backup()})
         if path == "/api/events":
             return self.events()
         self.send(404, {"error": "not found"})
@@ -346,13 +366,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        n = 0
+        last = self.headers.get("Last-Event-ID") or ""  # the page lost its connection: carry on, don't repeat everything
+        n = int(last) + 1 if re.fullmatch(r"\d{1,12}", last) else 0
         try:
             while True:
                 items = EV.since(n)
                 for ev in items:
-                    self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
-                n += len(items)
+                    self.wfile.write(f"id: {ev['n']}\ndata: {json.dumps(ev)}\n\n".encode())
+                n = items[-1]["n"] + 1 if items else n
                 if not items:
                     self.wfile.write(b": keepalive\n\n")
                 self.wfile.flush()
@@ -381,7 +402,10 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.send(413, {"error": "too big"})
         if self.path == "/api/send":
-            text, urls = (d.get("text") or "").strip(), d.get("pics") or []
+            text, urls = d.get("text") or "", d.get("pics") or []
+            if not isinstance(text, str):
+                return self.send(400, {"error": "that isn't text"})
+            text = text.strip()
             if not text and not urls:
                 return self.send(400, {"error": "empty"})
             if AGENT.busy:
@@ -389,33 +413,36 @@ class Handler(BaseHTTPRequestHandler):
             pictures = read_pictures(urls)
             if pictures is None:
                 return self.send(415, {"error": "not a picture I can open"})
-            if pictures and not AGENT.sees:
+            if pictures and not AGENT.can_see():
                 return self.send(422, {"error": "this model can't see"})
+            if not AGENT.claim():
+                return self.send(409, {"error": "busy"})
             AGENT.worker = threading.Thread(target=AGENT.run_turn, args=(text or "What's in this picture?", urls, pictures), daemon=True)
-            AGENT.busy = True
             AGENT.worker.start()
             return self.send(200, {"ok": True})
         if self.path == "/api/answer":
             if d.get("id") == AGENT.ask_id and not AGENT.answered.is_set():
-                AGENT.answer = (bool(d.get("ok")), (d.get("instead") or "").strip())
+                AGENT.answer = (bool(d.get("ok")), str(d.get("instead") or "").strip())
                 AGENT.answered.set()
             return self.send(200, {"ok": True})
         if self.path == "/api/stop":
             AGENT.stop()
             return self.send(200, {"ok": True})
         if self.path == "/api/clear":
-            if AGENT.busy:
+            if not AGENT.claim():
                 return self.send(409, {"error": "busy"})
             AGENT.messages, AGENT.used = AGENT.messages[:1], 0
+            A.modes.forget_pictures()
+            AGENT.busy = False
+            EV.forget()
             EV.emit(t="clear", greeting=random.choice(GREETINGS))
             return self.send(200, {"ok": True})
         if self.path == "/api/mode":
-            mode = d.get("mode")
+            mode = A.modes.big() if d.get("mode") == "big" else d.get("mode")
             if mode not in A.modes.NAMES:
                 return self.send(400, {"error": "no such mode"})
-            if AGENT.busy:
+            if not AGENT.claim():
                 return self.send(409, {"error": "busy"})
-            AGENT.busy = True
             threading.Thread(target=AGENT.run_switch, args=(mode,), daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path in ("/api/report", "/api/version", "/api/update"):

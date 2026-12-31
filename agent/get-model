@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Get one of the extra models, pinned and checksum-checked: get-model dynamic|mini|eyes
+#   dynamic  Qwen4-35B-A3B by Qwen, Unsloth's dynamic UD-IQ2_XXS build (24 GB): a choice for the big model
+#   mini     Ornith 1.5 9B, the small model for mini mode (6 GB)
+#   eyes     what the backup model sees pictures with (0.6 GB); the other two come with theirs
+# No sudo. Run it again any time: it resumes and skips what's already right.
+set -euo pipefail
+case "${1:-}" in
+  dynamic)
+    REPO=unsloth/Qwen4-35B-A3B-GGUF REV=e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda M=$HOME/models/qwen4-dynamic
+    FILES="12396617824 ec9685f94d5e0340e5a13c1064d6aaaf0b595fc7720ac4c2bc808fc5a5d5fa80 UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf
+11520258240 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4 UD-IQ2_XXS/Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf
+614194208 a9a7a9f782a7865bf7df063814d0c7914d4c726979c397f9bcad7bd8a79cc491 mmproj-Qwen4-35B-A3B-Q8_0.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06" ;;
+  mini)
+    REPO=ornith-ai/Ornith-1.5-9B-GGUF REV=abdd624b12ebf020b767fff532ff44fe552b28c3 M=$HOME/models/mini
+    FILES="5780090816 70c112196e0b7023803c9762752e46d29e612a92c83f995bc3ba1ceb07e8fab6 Ornith-1.5-9B-Q4_K_M.gguf
+921704672 626f9f90627402a6bf4a999111d0fbd69b5fcca7aa8ba089d69e5f10e8858e1d mmproj-Ornith-1.5-9B-BF16.gguf" ;;
+  eyes)
+    REPO=ggml-org/Qwen3.6-35B-A3B-GGUF REV=52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a M=$HOME/models
+    FILES="614194304 904cbf8c8e876220066ab3bf676c7efa40f3da372276fdaf8b01d2fb2a37a51d mmproj-Qwen3.6-35B-A3B-Q8_0.gguf" ;;
+  *) sed -n 2,6p "$0"; exit 2 ;;
+esac
+size() { stat -Lc %s "$1" 2>/dev/null || echo 0; }
+mkdir -p "$M"
+left=0
+while read -r bytes _ f _; do
+  f=${f##*/}; [ "$(size "$M/$f")" = "$bytes" ] || left=$((left + bytes - $(size "$M/$f.part")))
+done <<<"$FILES"
+[ "$left" = 0 ] && { echo "Have that model already."; exit 0; }
+free=$(df --output=avail -B1 "$M" | tail -1)
+[ "$free" -gt $((left + 1000000000)) ] || { echo "Not enough disk space: $((left / 1000000000)) GB still to download."; exit 1; }
+while read -r bytes sha path repo rev; do   # the last two only for a file from somewhere else
+  f=${path##*/}
+  [ "$(size "$M/$f")" = "$bytes" ] && continue   # only checked files ever get this name
+  echo "$f ($((bytes / 1000000)) MB)"
+  [ "$(size "$M/$f.part")" -le "$bytes" ] || rm -f "$M/$f.part"   # too long can't be right, and it could never be resumed
+  for _ in 1 2 3 4 5 6 7 8; do
+    [ "$(size "$M/$f.part")" = "$bytes" ] && break
+    curl -fL --progress-bar --http1.1 --retry 5 -C - -o "$M/$f.part" "https://huggingface.co/${repo:-$REPO}/resolve/${rev:-$REV}/$path" && break
+    sleep 3
+  done
+  [ "$(size "$M/$f.part")" = "$bytes" ] || { echo "The download was cut off. Run this again and it carries on."; exit 1; }
+  echo "$sha  $M/$f.part" | sha256sum -c --quiet || { echo "BAD checksum, removed. Run this again."; rm -f "$M/$f.part"; exit 1; }
+  mv "$M/$f.part" "$M/$f"
+done <<<"$FILES"
+echo "The model is in $M"

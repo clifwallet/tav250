@@ -26,6 +26,8 @@
  "gov_missing": "The GPU speed control (cyan-skillfish-governor-smu) isn't running. Tav works without it, but a little slower, and the Game/AI switch is left out.\nIt's a separate program and I don't install it for you. Its page says how, and on Bazzite it needs a restart. Then run this setup again.",
  "get_main": "Download Tav's main model? 24 GB, you have {free} GB free.",
  "get_backup": "Download the smaller backup model too? 10 GB.",
+ "get_mini": "Download the small model for mini mode? With it, Tav leaves much more memory free, so you can use the PC for other things while he's open. He's less clever on hard jobs. About 6 GB, you have {free} GB free.",
+ "get_dynamic": "Download the dynamic Qwen4 too? It's another big model you can swap to by hand with the Model button. It writes slower than the main one. 24 GB more, and you'd have {free} GB free before it.",
  "get_moonshine": "Download Moonshine too? It's an extra version of Tav's main model that turns down far fewer requests. He still asks before he changes anything, but he's more likely to go along with a bad idea. 24 GB more, and you'd have {free} GB free before it.",
  "no_space_moonshine": "There isn't enough free disk space left for Moonshine, the extra model that turns down fewer requests (27 GB). Tav works without it. To add it later, free some space and run this setup again.",
  "get_library": "Download the offline Linux library, so he can look things up without internet? 25 MB.",

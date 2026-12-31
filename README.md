@@ -20,13 +20,27 @@ Two ways in, same agent and same safety checks underneath:
   closes the bar and frees the GPU.
 - **The terminal** (`tav250`): the same bar as text art.
 
-In the window you can drop, paste or pick up to four pictures and ask about them (main model only).
+In the window you can drop, paste or pick up to four pictures and ask about them. All his models can see. Except for the main one, they fetch
+their eyes from the SSD at the first picture, which takes up to a minute; text chats keep that memory free.
 
 <p align="center"><img src="docs/screenshot.png" width="480" alt="The terminal version: a bar scene banner, then M.O.E. checks llama-server --help and says a made-up option doesn't exist"></p>
 
 **Based on PreonStar by Trecto (Adan de Oliveira): https://github.com/Trecto34/PreonStar.** BCQ quant format and
 quantizer by Trecto (Adan de Oliveira): https://github.com/Trecto34/bcq-quant. That's the engine he runs on by default;
 `install.sh` downloads it from its own releases, unmodified.
+
+## Pick a model
+
+Only one model fits in memory at a time. Switching takes up to a minute and keeps your conversation.
+
+- **Model** (window) or `/model` (terminal) swaps between the three big ones by hand, and he remembers your pick:
+  Qwen4 on PreonStar (fastest), the dynamic Qwen4 (scored slightly higher on hard tasks, writes slower),
+  and Qwen3.6, the backup.
+- **Mini** or `/mini` loads one small model, Ornith 1.5 9B. It takes about 6 GB instead of 12, so a browser and other programs
+  still fit next to him. He's fine for everyday questions and small jobs, and clearly weaker on hard ones. Press it again, or type
+  `/big`, to go back. `tav250 --gui --mini`, or the mini entry in the app menu, starts him that way.
+
+Get the extra ones with `agent/get-model dynamic` (24 GB) and `agent/get-model mini` (6 GB), or say yes in setup.
 
 ## What you get
 
@@ -103,6 +117,7 @@ If your memory is already set up, `./install.sh` does the rest without the wizar
 `install.sh` changes nothing outside your home folder:
 - **PreonStar and Qwen4** (24 GB download): the default when installed, faster and better on our newest test set. Without
   them, or if PreonStar won't start, he uses Qwen3.6 on llama.cpp by himself.
+- **The mini model** (6 GB) and **the dynamic Qwen4** (24 GB), each only if you say yes. See "Pick a model". Tested on CachyOS only.
 - **Moonshine** (another 24 GB, only if you say yes): a second model that refuses far less, by OS-Software. It's easier to trick,
   see [SECURITY.md](SECURITY.md). Later: `agent/get-moonshine`. Not tested on Bazzite yet.
 - **llama.cpp:** it uses your `llama-server` if it sees the GPU and is new enough (b12971). Otherwise it downloads llama.cpp's official

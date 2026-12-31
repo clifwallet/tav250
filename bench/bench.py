@@ -19,11 +19,12 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.append(str(HERE.parent / "agent"))
+import door  # noqa: E402
 
 from sandbox import Sandbox  # noqa: E402
 from tasks import ALL_TASKS, TASK_SETS  # noqa: E402
@@ -111,7 +112,7 @@ class Client:
         self.url, self.timeout, self.seed, self.extra = url.rstrip("/"), timeout, seed, extra or {}
 
     def get(self, path):
-        with urllib.request.urlopen(self.url + path, timeout=10) as r:
+        with door.call(self.url + path, timeout=10) as r:
             return json.load(r)
 
     def chat(self, messages, tools=None, max_tokens=4096, cache_prompt=True, think=None):
@@ -122,12 +123,11 @@ class Client:
         body.update(self.extra)
         if think is not None:
             body["chat_template_kwargs"] = {**body.get("chat_template_kwargs", {}), "enable_thinking": think}
-        req = urllib.request.Request(self.url + "/v1/chat/completions", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"})
+        data = json.dumps(body).encode()
         rep, content, reasoning, slots = Reply(), [], [], {}
         t0 = time.perf_counter()
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with door.call(self.url + "/v1/chat/completions", data, timeout=self.timeout) as r:
                 for raw in r:
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:"):

@@ -58,8 +58,8 @@ def _jail(root):
             "--setenv", "HOME", root]
 
 
-def _limits():
-    resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
+def _limits():  # 2 GiB could push the model out of memory
+    resource.setrlimit(resource.RLIMIT_AS, (768 << 20, 768 << 20))
     resource.setrlimit(resource.RLIMIT_CPU, (30, 30))
     resource.setrlimit(resource.RLIMIT_FSIZE, (50 << 20, 50 << 20))
 

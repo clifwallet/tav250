@@ -26,6 +26,8 @@
  "gov_missing": "O controle de velocidade da GPU (cyan-skillfish-governor-smu) não está rodando. O Tav funciona sem ele, só que um pouco mais lento, e a troca Jogo/IA fica de fora.\nÉ um programa separado e eu não instalo ele para você. A página dele explica como, e no Bazzite é preciso reiniciar. Depois rode esta instalação de novo.",
  "get_main": "Baixar o modelo principal do Tav? 24 GB, você tem {free} GB livres.",
  "get_backup": "Baixar também o modelo reserva, menor? 10 GB.",
+ "get_mini": "Baixar o modelo pequeno para o modo mini? Com ele, o Tav deixa bem mais memória livre, então você pode usar o PC para outras coisas enquanto ele está aberto. Ele é menos esperto em tarefas difíceis. Cerca de 6 GB; você tem {free} GB livres.",
+ "get_dynamic": "Baixar também o Qwen4 dinâmico? É outro modelo grande para o qual você pode trocar manualmente com o botão Model. Ele escreve mais devagar que o principal. Mais 24 GB; antes disso você teria {free} GB livres.",
  "get_moonshine": "Baixar também o Moonshine? É uma versão extra do modelo principal do Tav que recusa bem menos pedidos. Ele continua perguntando antes de mudar qualquer coisa, mas é mais provável que aceite uma má ideia. Mais 24 GB; antes disso você teria {free} GB livres.",
  "no_space_moonshine": "Não há espaço livre em disco para o Moonshine, o modelo extra que recusa menos pedidos (27 GB). O Tav funciona sem ele. Para adicionar depois, libere espaço e rode esta instalação de novo.",
  "get_library": "Baixar a biblioteca Linux offline, para ele consultar sem internet? 25 MB.",

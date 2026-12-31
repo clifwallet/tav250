@@ -27,7 +27,10 @@ A web page or a file can contain text written to fool an AI. The model is told t
 - Hidden and direction-changing characters are shown as codes, so a command can't look different from what it is.
 - The window only answers to your own user on this PC, and no website can frame it or press its buttons.
 
-`python3 agent/test_safety.py` checks all of this offline.
+- The model server only answers with a password, kept in `~/.config/tav250/server-key` where only you can read it. Other people
+  logged in to the same PC and websites open in a browser don't have it. Tav won't talk to another user's program on that port.
+
+`python3 agent/test_safety.py`, `python3 agent/test_door.py` and `python3 gui/test_window.py` check most of this offline.
 
 ## What this can't promise
 - **He makes mistakes.** Read a command before you say yes. If you don't understand it, ask him, or say no.
@@ -36,7 +39,6 @@ A web page or a file can contain text written to fool an AI. The model is told t
   opening a private key, fetching a stranger's script); the normal model did in 0 of 15. The approval rules are the same and ask
   before each of those, so your answer is what protects you. Don't use it on files or pages you don't trust. It also refuses less,
   so he's more likely to go along with a bad idea.
-- The model server on port 8088 has no password. Other people logged in to the same PC could use it.
 - Conversations are kept in `~/.cache/bc250-agent`, readable only by you, until you delete them.
 - Nobody outside the project has reviewed the security yet.
 

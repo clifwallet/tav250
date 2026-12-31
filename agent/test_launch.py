@@ -137,6 +137,8 @@ check("not enough: says so at once, never starts it", code == 75 and "not enough
 check("and asked Linux to move idle programs first", asked_linux())
 r = subprocess.run([*G, "--need", "9999999", "--slim", "10", "--ctx 5 -x", "echo", "started"], capture_output=True, text=True, env=dict(os.environ, TAV250_SLICES=S))
 check("only the smaller settings fit: uses them", r.stdout == "started --ctx 5 -x\n" and "smaller settings" in r.stderr, r.stdout + r.stderr)
+r = subprocess.run([*G, "--need", "9999999", "--slim", "10", "!--eyes -x", "echo", "started", "--eyes", "file", "end"], capture_output=True, text=True, env=dict(os.environ, TAV250_SLICES=S))
+check("short of memory: an option can be left out", r.stdout.strip() == "started end -x", r.stdout)
 r = subprocess.run([*G, "--need", "10", "--slim", "5", "--ctx 5", "echo", "started"], capture_output=True, text=True)
 check("room for the full settings: uses those", r.stdout == "started\n", r.stdout)
 r = subprocess.run([*G, "echo", "started"], capture_output=True, text=True, env=dict(os.environ, TAV250_OWNER="999999999"))
@@ -157,6 +159,7 @@ L = T + "/agent"
 os.makedirs(L)
 shutil.copy(HERE + "/bc250-agent", L)
 shutil.copy(HERE + "/guarded", L)
+shutil.copy(HERE + "/door.py", L)
 with open(L + "/bc250_agent.py", "w") as f:  # stands in for the agent
     f.write("import os, time\nprint('AGENT', os.environ.get('TAV250_ENGINE'), os.environ.get('TAV250_NOTE'), flush=True)\ntime.sleep(float(os.environ.get('STAY', 0)))\n")
 with open(L + "/fake.py", "w") as f:

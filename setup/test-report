@@ -15,10 +15,10 @@ F=${1:-$HOME/tav250-report.txt}
   flatpak list --app --columns=application 2>/dev/null | grep -i firefox
   python3 -c 'import gi; print("window library: ok")' 2>&1 | tail -1
   echo; echo "== wizard"; setup/wizard.py --check --lang en 2>&1
-  for t in agent/test_agent.py agent/test_safety.py agent/test_plain.py agent/test_revive.py agent/test_launch.py profiles/test_profile.py setup/test_setup.py; do
+  for t in agent/test_agent.py agent/test_safety.py agent/test_door.py agent/test_plain.py agent/test_revive.py agent/test_launch.py agent/test_modes.py gui/test_window.py profiles/test_profile.py setup/test_setup.py; do
     echo; echo "== $t"; python3 "$t" 2>&1 | grep -E 'FAIL|FAILED|all ok|Error|error:|skip' | head -30; done
   echo; echo "== installed"; ls "$HOME/.local/bin" 2>/dev/null | grep -E 'tav250|bc250'; ls "$HOME/.local/share/tav250" 2>/dev/null
-  for m in qwen4-preonstar qwen4-heretic-v3 Qwen3.6-35B-A3B-UD-IQ1_M.gguf; do [ -e "$HOME/models/$m" ] && du -sLh "$HOME/models/$m"; done
+  for m in qwen4-preonstar qwen4-dynamic mini qwen4-heretic-v3 Qwen3.6-35B-A3B-UD-IQ1_M.gguf; do [ -e "$HOME/models/$m" ] && du -sLh "$HOME/models/$m"; done
   echo; echo "== last model start"; tail -25 "$HOME/.cache/llm-agent-server.log" 2>/dev/null
   echo; echo "== model start before that"; tail -12 "$HOME/.cache/llm-agent-server.log.previous" 2>/dev/null
 } >"$F" 2>&1

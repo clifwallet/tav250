@@ -8,23 +8,25 @@ REV=a31d2884817f3a887bf3df014d9ac4106a287b18
 N=Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ2_S
 M=$HOME/models/qwen4-heretic-v3
 FILES="13386391840 29961a726d0c4910e29ba1c712f3f9d6638aadedac25885de87c8b14a96231f3 $N-00001-of-00002.gguf
-11520258240 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4 $N-00002-of-00002.gguf"
+11520258240 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4 $N-00002-of-00002.gguf
+614194208 a9a7a9f782a7865bf7df063814d0c7914d4c726979c397f9bcad7bd8a79cc491 mmproj-Qwen4-35B-A3B-Q8_0.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06"
 [ $# = 0 ] || { sed -n 2,4p "$0"; exit 2; }
 size() { stat -Lc %s "$1" 2>/dev/null || echo 0; }
 mkdir -p "$M"
 left=0
-while read -r bytes _ f; do
+while read -r bytes _ f _; do
   [ "$(size "$M/$f")" = "$bytes" ] || left=$((left + bytes - $(size "$M/$f.part")))
 done <<<"$FILES"
 [ "$left" = 0 ] && { echo "Have the Moonshine model already."; exit 0; }
 free=$(df --output=avail -B1 "$M" | tail -1)
 [ "$free" -gt $((left + 1000000000)) ] || { echo "Not enough disk space: $((left / 1000000000)) GB still to download."; exit 1; }
-while read -r bytes sha f; do
+while read -r bytes sha f repo rev; do   # the last two only for a file from somewhere else: his eyes for pictures
   [ "$(size "$M/$f")" = "$bytes" ] && continue   # only checked files ever get this name
   echo "$f ($((bytes / 1000000)) MB)"
+  [ "$(size "$M/$f.part")" -le "$bytes" ] || rm -f "$M/$f.part"   # too long can't be right, and it could never be resumed
   for _ in 1 2 3 4 5 6 7 8; do
     [ "$(size "$M/$f.part")" = "$bytes" ] && break
-    curl -fL --progress-bar --http1.1 --retry 5 -C - -o "$M/$f.part" "https://huggingface.co/$REPO/resolve/$REV/$f" && break
+    curl -fL --progress-bar --http1.1 --retry 5 -C - -o "$M/$f.part" "https://huggingface.co/${repo:-$REPO}/resolve/${rev:-$REV}/$f" && break
     sleep 3
   done
   [ "$(size "$M/$f.part")" = "$bytes" ] || { echo "The download was cut off. Run this again and it carries on."; exit 1; }

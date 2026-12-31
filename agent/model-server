@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# Run the model server for one mode, in the foreground: model-server house|moonshine
+# Run the model server for one mode, in the foreground: model-server house|dynamic|backup|mini|moonshine
 #   house      the everyday model: Qwen4-35B-A3B on PreonStar if both are installed (faster), else Qwen3.6-35B-A3B on
 #              llama.cpp. TAV250_ENGINE=llama forces the second; the launcher does that if PreonStar won't start.
+#   dynamic    Qwen4-35B-A3B, Unsloth's dynamic UD-IQ2_XXS build, on llama.cpp: slower than PreonStar, scored higher (2026-12-30)
+#   backup     Qwen3.6-35B-A3B on llama.cpp, picked by hand
+#   mini       the small one, for when you're using the PC for something else too
 #   moonshine  Qwen4-35B-A3B Heretic v3, an abliterated (refusals removed) build; needs llama.cpp b12971 or newer
 # Writes "PID MODE" to $XDG_RUNTIME_DIR/tav250-server so the bar can switch modes and close up.
-# Env: LLM_MODEL (house model file), LLM_MOONSHINE_MODEL, LLM_CTX, LLM_THINK_BUDGET, LLM_PORT, LLAMA_SERVER,
+# Env: LLM_MODEL (house model file), LLM_MOONSHINE_MODEL, LLM_DYNAMIC_MODEL, LLM_MINI_MODEL, LLM_BACKUP_MODEL, LLM_CTX, LLM_THINK_BUDGET, LLM_PORT, LLAMA_SERVER,
 # TAV250_PREON (its folder), TAV250_PREON_MODEL, LLM_MEM_NEED and LLM_MEM_FLOOR (MiB, see guarded).
 set -u
 HERE=$(dirname "$(readlink -f "$0")")
 MODE=${1:-house}; M=$HOME/models
 CTX=${LLM_CTX:-49152}
 STATE=${XDG_RUNTIME_DIR:-/tmp}/tav250-server
+# Without this password the server answers nobody: not other users of this PC, and not websites (door.py).
+KEY=$(python3 "$HERE/door.py" make) || { echo "Couldn't make the model server's password file." >&2; exit 5; }
 PS=${TAV250_PREON:-$HOME/.local/share/tav250/preonstar}/p36-server; PM=${TAV250_PREON_MODEL:-$M/qwen4-preonstar}
 if [ "$MODE" = house ] && [ "${TAV250_ENGINE:-}" != llama ] && [ -z "${LLM_MODEL:-}" ] && [ -x "$PS" ] && [ -f "$PM/bcq.json" ]; then
   echo "$$ $MODE" >"$STATE"
@@ -23,31 +28,64 @@ if [ "$MODE" = house ] && [ "${TAV250_ENGINE:-}" != llama ] && [ -z "${LLM_MODEL
   [ -f "${EYES[0]}" ] && [ "${TAV250_EYES:-1}" != 0 ] && LOOK=(--vision "${EYES[0]}" --image-max-tokens 1024)
   # It takes 12700 MiB (12550 with the smaller settings; bench/memneed.py), measured on CachyOS; the same on Bazzite, whose desktop leaves about 900 MiB less for it (2026-12-28).
   exec python3 "$HERE/guarded" --floor "${LLM_MEM_FLOOR:-600}" --need "${LLM_MEM_NEED:-12700}" "${SLIM[@]}" "$PS" --vulkan -m "$PM" --alias Qwen4-35B-A3B-BCQ \
-    --host 127.0.0.1 --port "${LLM_PORT:-8088}" --ctx "${LLM_CTX:-32768}" --cache-type-k q8_0 --cache-type-v q4_0 \
+    --host 127.0.0.1 --port "${LLM_PORT:-8088}" --api-key-file "$KEY" --ctx "${LLM_CTX:-32768}" --cache-type-k q8_0 --cache-type-v q4_0 \
     --prefill-chunk 512 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0 --reasoning-budget "${LLM_THINK_BUDGET:-1024}" "${LOOK[@]}"
 fi
+NEED=(); EYES=
+# Eyes for pictures: about 700 MiB that text never uses, so they stay on the SSD until the first picture. Then Tav starts the
+# model again with TAV250_LOOK=1 (modes.look). TAV250_EYES=0 turns pictures off altogether.
+SEE=0; [ "${TAV250_LOOK:-0}" = 1 ] && [ "${TAV250_EYES:-1}" != 0 ] && SEE=1
 case "$MODE" in
-  house)
-    F=${LLM_MODEL:-$M/Qwen3.6-35B-A3B-UD-IQ1_M.gguf}
+  house|backup)
+    F=$M/Qwen3.6-35B-A3B-UD-IQ1_M.gguf
+    [ "$MODE" = house ] && F=${LLM_MODEL:-$F} || F=${LLM_BACKUP_MODEL:-$F}
+    EYES=$(dirname "$F")/mmproj-Qwen3.6-35B-A3B-Q8_0.gguf
     ARGS=(-ub 1024 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0 --presence-penalty 1.0) ;;
   moonshine)
     F=${LLM_MOONSHINE_MODEL:-$M/qwen4-heretic-v3/Qwen4-35B-A3B-Uncensored-Heretic-v3-GSQ-RCO-IQ2_S-00001-of-00002.gguf}
+    EYES=$(dirname "$F")/mmproj-Qwen4-35B-A3B-Q8_0.gguf
     # The last three keep Qwen4's 11.5 GB n-gram table on the SSD. Without them it fills the memory and Linux
     # starts killing programs (2026-12-27).
-    ARGS=(-ub 512 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0
+    # Reading steps of 1024: a long text goes in 1.6 times as fast as with 256, for about 220 MiB (bench/speed.py, 2026-12-30).
+    ARGS=(-ub 1024 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0
+          --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU)
+    # With his eyes a 48K or 32K tab ran out of memory with the window open (2026-12-30).
+    [ $SEE = 1 ] && [ -f "$EYES" ] && CTX=${LLM_CTX:-24576} && ARGS+=(-ub 256 --ctx-checkpoints 2) ;;
+  dynamic)
+    F=${LLM_DYNAMIC_MODEL:-$M/qwen4-dynamic/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf}
+    EYES=$(dirname "$F")/mmproj-Qwen4-35B-A3B-Q8_0.gguf
+    CTX=${LLM_CTX:-32768}   # what it was tested with
+    # Its MTP layer can guess ahead: --spec-type draft-mtp --spec-draft-n-max 2 wrote about 13% faster (82 instead of 72
+    # tokens/s) but took 850 MiB more, so it's left out (2026-12-30).
+    # With his eyes it takes about 600 MiB more. Smaller reading steps then, and two snapshots instead of three (2026-12-30). Too little free for the eyes: it starts without them.
+    NEED=(--need "${LLM_MEM_NEED:-11900}"); STEP=1024   # reading steps, see moonshine
+    [ $SEE = 1 ] && [ -f "$EYES" ] && STEP=512 && NEED=(--need "${LLM_MEM_NEED:-12450}" --slim "${LLM_MEM_SLIM:-11700}" "!--mmproj")
+    ARGS=(-ub $STEP --ctx-checkpoints 2 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0
           --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU) ;;
-  *) echo "unknown mode '$MODE' (house or moonshine)" >&2; exit 2 ;;
+  mini)
+    F=${LLM_MINI_MODEL:-$M/mini/Ornith-1.5-9B-Q4_K_M.gguf}
+    EYES=$(dirname "$F")/mmproj-Ornith-1.5-9B-BF16.gguf
+    CTX=${LLM_CTX:-32768}
+    ARGS=(-n 8192 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0) ;;   # Ornith 1.5 9B: 6.2 GB, as tested with a browser open (2026-12-30)
+  *) echo "unknown mode '$MODE' (house, dynamic, backup, mini or moonshine)" >&2; exit 2 ;;
 esac
 [ -f "$F" ] || [ "$MODE" != moonshine ] || { echo "The Moonshine model isn't on this PC yet. Get it (24 GB) with: $HERE/get-moonshine" >&2; exit 3; }
+[ -f "$F" ] || case "$MODE" in dynamic|mini) echo "That model isn't on this PC yet. Get it with: $HERE/get-model $MODE" >&2; exit 3 ;; esac
 [ -f "$F" ] || { echo "Model not found: $F" >&2; exit 3; }
+LOOK=()
+[ $SEE = 1 ] && [ -f "$EYES" ] && LOOK=(--mmproj "$EYES" --image-max-tokens 1024)
+# Without these the server keeps the scratch memory of every picture it looked at, 120 MiB or more (2026-12-30).
+export MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
 LS=${LLAMA_SERVER:-}
 [ -z "$LS" ] && [ -x "$HOME/.local/share/tav250/llama.cpp/current/llama-server" ] &&
   LS=$HOME/.local/share/tav250/llama.cpp/current/llama-server
 [ -z "$LS" ] && LS=$(command -v llama-server)
 [ -n "$LS" ] || { echo "llama-server not found. Run install.sh from the bc250-agent folder." >&2; exit 4; }
+# By default llama-server lets every website that is open in a browser here use the model. Tav himself isn't a web page to it.
+export LLAMA_ARG_CORS_ORIGINS=localhost
 echo "$$ $MODE" >"$STATE"
-exec python3 "$HERE/guarded" --floor "${LLM_MEM_FLOOR:-700}" "$LS" -m "$F" -a "$(basename "$F" .gguf)" \
-  --host 127.0.0.1 --port "${LLM_PORT:-8088}" -ngl 99 -fa on -c "$CTX" -ctk q8_0 -ctv q8_0 -np 1 \
-  --cache-ram 0 --ctx-checkpoints 3 "${ARGS[@]}" \
+exec python3 "$HERE/guarded" --floor "${LLM_MEM_FLOOR:-700}" "${NEED[@]}" "$LS" -m "$F" -a "$(basename "$F" .gguf)" \
+  --host 127.0.0.1 --port "${LLM_PORT:-8088}" --api-key-file "$KEY" -ngl 99 -fa on -c "$CTX" -ctk q8_0 -ctv q8_0 -np 1 \
+  --cache-ram 0 --ctx-checkpoints 3 "${ARGS[@]}" "${LOOK[@]}" \
   --reasoning-budget "${LLM_THINK_BUDGET:-1024}" \
   --reasoning-budget-message "Thinking budget reached. Answer now: use a tool if one can settle it, and say so if you are unsure."

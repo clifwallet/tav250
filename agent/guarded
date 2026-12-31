@@ -3,7 +3,8 @@
 - The kernel is told to pick this process first if memory runs out, and it is stopped earlier than that if available
   memory stays under the floor (default 600 MiB, checked 10 times a second).
 - --need: what the model takes. If that won't fit, it isn't started at all (exit 75), so nobody waits for a load that fails.
-- --slim: a smaller way to run the same model, used when only that fits: what it takes, and the arguments to add.
+- --slim: a smaller way to run the same model, used when only that fits: what it takes, and the arguments to add
+  ("!--name" takes out that option and its value instead).
 - Short of memory, it first asks Linux to move what idle programs aren't using into compressed swap (only this user's own
   desktop programs, no admin rights; they keep running). Off with TAV250_SQUEEZE=0.
 - TAV250_OWNER=PID: when that program is gone, however it ended, the model stops too."""
@@ -94,7 +95,12 @@ if need and available() < need:
     say(f"memory was tight: idle programs moved to compressed memory, {before} -> {have} MiB available")
     if slim and slim <= have < need:
         say("using the smaller settings: " + " ".join(slim_args))
-        args += slim_args
+        for a in slim_args:
+            if a.startswith("!") and a[1:] in args:
+                i = args.index(a[1:])
+                del args[i:i + 2]
+            elif not a.startswith("!"):
+                args.append(a)
     elif have < need:
         say(f"not enough free memory for this model ({have} MiB free, it needs {slim or need})")
         sys.exit(75)

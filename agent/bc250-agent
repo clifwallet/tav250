@@ -2,6 +2,8 @@
 # Start the model server (or reuse one already running on the port) and open M.O.E.'S Tav250 in the current folder.
 # Usage: bc250-agent [agent args, e.g. -p "question"]      terminal version
 #        bc250-agent --moonshine ...                        start on the abliterated model (or switch later: /moonshine)
+#        bc250-agent --mini ...                             start on the small model, so the PC stays free for other things (/mini)
+#        bc250-agent --big ...                              start on the big model you picked last (/model; this is the default)
 #        bc250-agent --gui [folder]                         cartoon window (Firefox); closing it closes the bar
 # Env: LLM_MODEL (gguf path), LLM_CTX (default 49152 = 48K, ~9.95 GiB peak), LLM_THINK_BUDGET (1024), LLM_PORT (8088),
 #      TAV_PORT (8250, the cartoon window's local page), BC250_PLAIN=1 (plain terminal look)
@@ -9,10 +11,13 @@ set -u
 HERE=$(dirname "$(readlink -f "$0")")
 PORT=${LLM_PORT:-8088}; LOG=$HOME/.cache/llm-agent-server.log
 GUI=0; MODE=house
+[ -z "${LLM_MODEL:-}${TAV250_ENGINE:-}" ] && MODE=$(python3 "$HERE/modes.py" big 2>/dev/null || echo house)
 while :; do
   case "${1:-}" in
     --gui) GUI=1; shift ;;
     --moonshine) MODE=moonshine; shift ;;
+    --mini) MODE=mini; shift ;;
+    --big) shift ;;
     *) break ;;
   esac
 done
@@ -82,6 +87,7 @@ if ! healthy && [ -n "$(ours)" ]; then
   echo
 fi
 if healthy; then
+  python3 "$HERE/door.py" mine "$PORT" || fail "Another user's program is on port $PORT, where the model should be. Close it, or start Tav with LLM_PORT=8089."
   echo "Using the model server already running on port $PORT."
   [ "$MODE" = moonshine ] && echo "(Type /moonshine if it's still on the house model.)"
 else
@@ -96,8 +102,9 @@ else
   fi
   note "Opening. The model takes about a minute to load."
   if ! wait_for "$S"; then
-    if [ "$MODE" = house ] && [ "${TAV250_ENGINE:-}" != llama ] && grep -qa 'p36' "$LOG"; then
-      cp "$LOG" "$LOG.preonstar"; export TAV250_ENGINE=llama  # the backup: Qwen3.6 on llama.cpp
+    if [ "$MODE" = dynamic ] || { [ "$MODE" = house ] && [ "${TAV250_ENGINE:-}" != llama ] && grep -qa 'p36' "$LOG"; }; then
+      cp "$LOG" "$LOG.preonstar"  # the backup: Qwen3.6 on llama.cpp
+      if [ "$MODE" = dynamic ]; then MODE=backup; else export TAV250_ENGINE=llama; fi
       if grep -qa 'guarded: \(only\|not enough\)' "$LOG"; then
         TAV250_NOTE="There isn't enough free memory for the main model right now, so I'm on the smaller backup model. Close other programs and reopen me to get the main one."
       else

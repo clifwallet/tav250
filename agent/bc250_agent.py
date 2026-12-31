@@ -47,11 +47,18 @@ except ImportError:
     resource = None
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import door  # noqa: E402
 import library  # noqa: E402
 import modes  # noqa: E402
 import plain  # noqa: E402
 import safety  # noqa: E402
 from safety import visible  # noqa: E402
+
+
+def one_line(text):
+    """A path or address as shown: a line break in it can't pass for the start of another command."""
+    return visible(text).replace("\n", "\\n")
+
 
 TTY = sys.stdout.isatty()
 
@@ -63,6 +70,7 @@ def _c(code):
 DIM, BOLD, CYAN, YEL, RED, GRN, RST = _c(2), _c(1), _c(36), _c(33), _c(31), _c(32), _c(0)
 MAG = _c(35)
 HOME = os.path.expanduser("~")
+REAL_HOME = os.path.realpath(HOME)  # on Bazzite and the like /home can be a link to /var/home
 
 # ------------------------------------------------------------------ M.O.E.'S Tav250 look
 # Screen text only: the model never sees any of this, so it can't change the answers. BC250_PLAIN=1 turns it off.
@@ -75,7 +83,10 @@ GREETINGS = ["Pull up a stool, pal. Whaddya need?",
              "Kitchen's closed, but the GPU's warm. Go ahead.",
              "I don't make stuff up and I don't water it down. What're we doing?"]
 MODE_LINES = {"moonshine": "Moonshine's poured. Same rules: I still ask before I touch anything.",
-              "house": "Back on the house stuff."}
+              "house": "Back on the house stuff.",
+              "dynamic": "Dynamic Qwen4's on tap. A bit slower, a bit sharper.",
+              "backup": "The backup keg's on.",
+              "mini": "Just the little guy now. There's room for your other stuff."}
 GOODBYES = ["Last call. See ya, pal.", "Tab's closed. Drive safe.", "Lights off. Come back anytime."]
 
 
@@ -597,8 +608,18 @@ def trunc(text, limit=12000):
     return f"{head}\n... [{len(text) - limit} characters cut] ...\n{tail}"
 
 
-def _limits():
-    resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
+def _spare():
+    """Memory a script may use: what's free now less 900 MiB, so it can't push the model out (one did, 2026-12-30)."""
+    try:
+        with open("/proc/meminfo") as f:
+            free = int(next(ln for ln in f if ln.startswith("MemAvailable")).split()[1]) << 10
+    except (OSError, StopIteration, ValueError):
+        return 1 << 30
+    return min(4 << 30, max(256 << 20, free - (900 << 20)))
+
+
+def _limits(most):
+    resource.setrlimit(resource.RLIMIT_AS, (most, most))
     resource.setrlimit(resource.RLIMIT_CPU, (60, 60))
     resource.setrlimit(resource.RLIMIT_FSIZE, (100 << 20, 100 << 20))
 
@@ -614,6 +635,15 @@ def bwrap_ok():
         return False
 
 
+DIFF_LINES = 300  # of a file change, shown before the question; the window shows more
+RUNNING = set()  # what he is running for the model right now; the window's Stop button kills these and nothing else
+
+
+def _kill(pid):
+    with contextlib.suppress(OSError):  # the Stop button may have been first; an error here made him carry on (2026-12-30)
+        os.killpg(pid, signal.SIGKILL)
+
+
 def run_proc(cmd, cwd, timeout, preexec=None, stdin=subprocess.DEVNULL, env=None):
     """Run a process in its own group; kill the whole group on timeout or Ctrl-C. Returns (rc, output).
     Output goes to a temporary file, not a pipe, and only the process itself is waited for: a program it starts
@@ -622,6 +652,7 @@ def run_proc(cmd, cwd, timeout, preexec=None, stdin=subprocess.DEVNULL, env=None
     with tempfile.TemporaryFile() as buf:
         p = subprocess.Popen(cmd, cwd=cwd, stdin=stdin, stdout=buf, stderr=subprocess.STDOUT,
                              start_new_session=True, preexec_fn=preexec, env=env)
+        RUNNING.add(p.pid)
 
         def output():
             buf.seek(0)
@@ -630,15 +661,18 @@ def run_proc(cmd, cwd, timeout, preexec=None, stdin=subprocess.DEVNULL, env=None
             p.wait(timeout=timeout)
             return p.returncode, output()
         except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
+            _kill(p.pid)
             p.wait()
             return 124, output() + f"\n[timed out after {timeout} s]"
         except KeyboardInterrupt:
-            os.killpg(p.pid, signal.SIGKILL)
+            _kill(p.pid)
             p.wait()
             return 130, "[stopped by the user]"
+        finally:
+            RUNNING.discard(p.pid)
 
 
+NO_EYES_NOW = "I can't look at pictures right now: there isn't enough free memory for my eyes. Close other programs and send it again. (%s)"
 MAX_PICS = 4             # pictures he keeps looking at in one conversation; older ones become a note
 NO_ROOM_FOR_PICS = "Looking at that took more memory than was free, and this smaller model can't see pictures. Close other programs, close me and open me again, then send it once more."
 PIC_TOKENS = 1100        # roughly what one takes up in the context
@@ -665,8 +699,11 @@ class Agent:
         self.url, self.cwd, self.unattended, self.budget = url.rstrip("/"), os.path.realpath(cwd), unattended, budget
         self.show_thinking = show_thinking
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-        self.session = os.path.join(HOME, ".cache", "bc250-agent", stamp)
-        os.makedirs(self.session, exist_ok=True)
+        self.session = os.path.realpath(os.path.join(HOME, ".cache", "bc250-agent", stamp))
+        # The model's Python may write in work/ and only there. With the whole folder open to it, it could put a link where
+        # this program writes next, and so change any file of the user's without asking (found 2026-12-30).
+        self.work = os.path.join(self.session, "work")
+        os.makedirs(self.work, exist_ok=True)
         with contextlib.suppress(OSError):  # conversations are yours alone, also on a shared PC
             os.chmod(os.path.dirname(self.session), 0o700)
         self.seen_urls, self.read_web = set(), False
@@ -696,8 +733,21 @@ class Agent:
         spare = self.model.startswith("Qwen3.6") and os.path.exists(os.path.join(HOME, "models/qwen4-preonstar/bcq.json"))
         return self.model.removesuffix(".gguf") + " (backup)" if spare else self.model
 
+    def can_see(self):
+        """Can he look at a picture, now or after fetching his eyes?"""
+        return self.sees or modes.can_look(self.mode)
+
+    def fetch_eyes(self):
+        """The first picture: load the model again with its eyes. Returns whether he sees."""
+        print(f"{DIM}(first picture: getting my glasses, up to a minute. After that I keep them on.){RST}", flush=True)
+        problem = modes.look(self.url)
+        self.look_up_model()
+        if not self.sees:
+            print(NO_EYES_NOW % (problem or "started without them"))
+        return self.sees
+
     def switch_mode(self, mode):
-        """house or moonshine. Keeps the conversation. Returns a problem to show, or None."""
+        """house, dynamic, backup, mini or moonshine. Keeps the conversation. Returns a problem to show, or None."""
         now, problem = modes.switch(self.url, mode)
         if now:
             self.look_up_model()
@@ -726,7 +776,7 @@ class Agent:
         return text
 
     def get(self, path):
-        with urllib.request.urlopen(self.url + path, timeout=5) as r:
+        with door.call(self.url + path) as r:
             return json.load(r)
 
     # -------------------------------------------------------------- model call
@@ -768,14 +818,13 @@ class Agent:
         body = {"messages": self.for_model(), "stream": True, "cache_prompt": True, "max_tokens": 8192}
         if tools:
             body["tools"] = tools
-        req = urllib.request.Request(self.url + "/v1/chat/completions", data=json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json"})
+        data = json.dumps(body).encode()
         rep, content, reasoning, slots = Reply(), [], [], {}
         t0, think_shown, printed = time.perf_counter(), 0, False
         md = Markdown()
         r = None
         try:
-            r = urllib.request.urlopen(req, timeout=900)
+            r = door.call(self.url + "/v1/chat/completions", data, timeout=900)
             done = False
             for raw in r:
                 line = raw.decode("utf-8", "replace").strip()
@@ -958,20 +1007,29 @@ class Agent:
             f.write(code)
         if self.jail:
             cmd = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
-                   "--tmpfs", HOME, "--tmpfs", "/run"]
-            project_visible = not (HOME == self.cwd or HOME.startswith(self.cwd + os.sep) or self.cwd == "/")
+                   "--tmpfs", REAL_HOME, "--tmpfs", "/run"]
+            project_visible = not ((REAL_HOME + os.sep).startswith(self.cwd.rstrip(os.sep) + os.sep)
+                                   or safety.is_private(self.cwd) or safety.holds_private(self.cwd))
             if project_visible:
                 cmd += ["--ro-bind", self.cwd, self.cwd]
-            cmd += ["--bind", self.session, self.session, "--chdir", self.cwd if project_visible else self.session,
+                locked = os.path.join(self.session, "locked")  # keys and passwords in the project: read_file asks for those
+                if not os.path.exists(locked):
+                    os.close(os.open(locked, os.O_CREAT | os.O_WRONLY, 0))
+                for f in (safety.private_files(self.cwd) or [])[:200]:
+                    if os.path.isfile(f) and not os.path.islink(f):
+                        cmd += ["--ro-bind", locked, f]
+            cmd += ["--ro-bind", self.session, self.session, "--bind", self.work, self.work,
+                    "--chdir", self.cwd if project_visible else self.work,
                     "--unshare-net", "--unshare-pid", "--unshare-ipc", "--new-session", "--die-with-parent",
-                    "--setenv", "HOME", self.session, sys.executable, "-I", script]
+                    "--setenv", "HOME", self.work, sys.executable, "-I", script]
         else:
             cmd = [sys.executable, "-I", script]
-        return run_proc(cmd, self.cwd, timeout, preexec=_limits if resource else None)
+        most = _spare()
+        return run_proc(cmd, self.cwd, timeout, preexec=(lambda: _limits(most)) if resource else None, env=safety.clean_env())
 
     def t_read_file(self, path, start=1, lines=400):
         full = self.path(path)
-        print(f"{CYAN}read {path}{RST}")
+        print(f"{CYAN}read {one_line(path)}{RST}")
         if self.sensitive(full):
             ok, why = self.ask("This is a private folder. Let the model read it?")
             if not ok:
@@ -994,7 +1052,7 @@ class Agent:
 
     def t_list_dir(self, path="."):
         full = self.path(path)
-        print(f"{CYAN}ls {path}{RST}")
+        print(f"{CYAN}ls {one_line(path)}{RST}")
         if self.sensitive(full):
             return "error: private folder"
         out = []
@@ -1005,8 +1063,9 @@ class Agent:
         return "\n".join(out) + (f"\n[{n - 300} more not shown]" if n > 300 else "") if out else "(empty folder)"
 
     def t_search(self, pattern, path="."):
-        print(f"{CYAN}search {pattern!r} in {visible(path)}{RST}")
-        if self.sensitive(self.path(path)):
+        print(f"{CYAN}search {pattern!r} in {one_line(path)}{RST}")
+        asked = self.sensitive(self.path(path))
+        if asked:
             ok, why = self.ask("This is a private folder. Let the model search it?")
             if not ok:
                 return self.declined(why)
@@ -1015,8 +1074,16 @@ class Agent:
         else:
             cmd = ["grep", "-rnE", "--exclude-dir=.*", "-m", "50", "--", pattern, self.path(path)]
         rc, out = run_proc(cmd, self.cwd, 60)
-        out = out.replace(self.cwd + os.sep, "")
-        lines = out.splitlines()
+        lines, known, left_out = [], {}, 0
+        for ln in out.splitlines():
+            m = re.match(r"(/.*?):\d+:", ln)
+            if m and not asked and known.setdefault(m[1], self.sensitive(m[1])):
+                left_out += 1
+            else:
+                lines.append(ln.replace(self.cwd + os.sep, ""))
+        if left_out:
+            lines.insert(0, f"[{left_out} matches in private files (keys, passwords) left out; read_file asks the user for those]")
+        out = "\n".join(lines)
         return trunc("\n".join(lines[:200]) + (f"\n[{len(lines) - 200} more matches]" if len(lines) > 200 else "")) \
             if out.strip() else "no matches"
 
@@ -1027,7 +1094,7 @@ class Agent:
         lines = memory_lines()
         if fact in lines:
             return "already saved"
-        print(f"{CYAN}remember{RST} {fact}")
+        print(f"{CYAN}remember{RST} {visible(fact)}")
         ok, why = self.ask("Remember this for next time?")
         if not ok:
             return self.declined(why)
@@ -1059,7 +1126,7 @@ class Agent:
     def folder_files(self, limit=3000, max_bytes=1 << 30):
         """Relative paths in the project folder, or None if it's the whole home folder, a system folder, or too big."""
         root = os.path.realpath(self.cwd)
-        if (HOME + os.sep).startswith(root + os.sep) or root.count(os.sep) < 2:
+        if (REAL_HOME + os.sep).startswith(root + os.sep) or root.count(os.sep) < 2:
             return None
         out, size = [], 0
         for d, _, fs in os.walk(root):
@@ -1127,7 +1194,7 @@ class Agent:
     def where(self, path):
         """The path as shown for approval: the real one too, if a link leads somewhere else."""
         plain = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(path)))
-        return visible(path) + ("" if self.path(path) == plain else f"  (a link, really {visible(self.path(path))})")
+        return one_line(path) + ("" if self.path(path) == plain else f"  (a link, really {one_line(self.path(path))})")
 
     def t_edit_file(self, path, old, new):
         full = self.path(path)
@@ -1214,7 +1281,7 @@ class Agent:
         if not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*://", url):
             url = "https://" + url
         start = max(0, int(start or 0))
-        print(f"{CYAN}fetch {visible(url)}{RST}" + (f" (from character {start})" if start else ""))
+        print(f"{CYAN}fetch {one_line(url)}{RST}" + (f" (from character {start})" if start else ""))
         # An address can carry data off the machine, even just by looking up its name, so this comes first.
         said = " ".join(m["content"] for m in self.messages if m["role"] == "user" and not m.get("harness"))
         local = re.match(r"https?://(localhost|[\d.]+|\[[0-9a-fA-F:.]+\])(:\d+)?(/|$)", url)
@@ -1261,13 +1328,13 @@ class Agent:
             print(f"{DIM}  ... ({len(lines) - n} more lines){RST}")
 
     @staticmethod
-    def show_diff(before, after, path, limit=60):
+    def show_diff(before, after, path):
         diff = list(difflib.unified_diff(before.splitlines(), after.splitlines(), path, path, n=2, lineterm=""))[2:]
-        for l in diff[:limit]:
+        for l in diff[:DIFF_LINES]:
             color = GRN if l.startswith("+") else RED if l.startswith("-") else DIM
             print(f"{color}  {visible(l)}{RST}")
-        if len(diff) > limit:
-            print(f"{DIM}  ... ({len(diff) - limit} more diff lines){RST}")
+        if len(diff) > DIFF_LINES:
+            print(f"{YEL}  ... ({len(diff) - DIFF_LINES} more lines that you don't see here){RST}")
 
     # -------------------------------------------------------------- context
     def est_tokens(self):
@@ -1323,9 +1390,27 @@ class Agent:
         except OSError:
             pass
 
+    def mend(self):
+        """Stop can land between a tool call and its result. The engine refuses a conversation with a call left open."""
+        out, open_ = [], []
+        for m in [*self.messages, None]:
+            if m and m["role"] == "tool":
+                open_ = [c for c in open_ if c != m["tool_call_id"]]
+            else:
+                out += [{"role": "tool", "tool_call_id": c, "content": "[stopped by the user]"} for c in open_]
+                open_ = [c["id"] for c in (m or {}).get("tool_calls") or []]
+            if m:
+                out.append(m)
+        self.messages = out
+
     # -------------------------------------------------------------- one user turn
     def turn(self, user_text, pictures=()):
         self.read_web = self.refused = False
+        self.mend()
+        if pictures:
+            if not self.sees and modes.can_look(self.mode) and not self.fetch_eyes():
+                return
+            os.environ["TAV250_LOOK"] = "1"  # a model that takes over in this conversation needs its eyes too
         self.messages.append({"role": "user", "content": self.save_paste(user_text)})
         paths = self.add_pictures(pictures)
         if paths:
@@ -1367,6 +1452,8 @@ class Agent:
                 if self.messages[-1]["role"] == "user":
                     self.messages.pop()
                 break
+            if forced:  # he was told to stop: a call now is not run, or a weak model goes on for ever (70 steps, 2026-12-29)
+                rep.calls = []
             msg = {"role": "assistant", "content": rep.content}
             if rep.reasoning and KEEP_THINKING:  # so it doesn't lose its train of thought between tool calls; the
                 msg["reasoning_content"] = rep.reasoning  # model's own template decides how much of it to show
@@ -1449,13 +1536,15 @@ class Agent:
 # ------------------------------------------------------------------ terminal
 HELP = """Commands: /clear new conversation · /think show or hide thinking · /ctx context use · /exit quit
 /undo take back the last change · /memory what I remember
-/moonshine switch to the abliterated model · /house switch back
+/model pick the big model · /mini the small one, so the PC stays free · /big back to the big one
+/moonshine switch to the abliterated model
 Paste multi-line text directly, or type \"\"\" on its own line to start and end a multi-line message.
 Ctrl-C stops the current reply; Ctrl-D quits."""
 if BAR:
     HELP = """House rules: /clear fresh tab · /think watch me think · /ctx check your tab
 /undo take back my last change · /memory what I remember
-/moonshine the stuff under the counter (no refusals) · /house back to the regular
+/model pick what's on tap · /mini the little guy, leaves room for your other stuff · /big back to the big one
+/moonshine the stuff under the counter (no refusals)
 /exit last call · Ctrl-C cuts me off · Ctrl-D closes the tab
 Paste text right in, or put \"\"\" on its own line before and after it.
 Anything that changes your system, I ask you first."""
@@ -1541,6 +1630,7 @@ def chat(agent, hist):
             break
         if cmd == "/clear":
             agent.messages, agent.used = agent.messages[:1], 0
+            modes.forget_pictures()
             print(f"{DIM}(new conversation){RST}")
             continue
         if cmd == "/undo":
@@ -1557,9 +1647,24 @@ def chat(agent, hist):
             print(f"{DIM}context: about {max(agent.used, agent.est_tokens()) / 1000:.1f}K of {agent.n_ctx // 1000}K tokens, "
                   f"{len(agent.messages)} messages · session files in {agent.session}{RST}")
             continue
-        if cmd in ("/moonshine", "/house"):
+        if cmd == "/model" or cmd.startswith("/model "):
+            list_ = modes.choices()
+            pick = cmd[6:].strip()
+            if not pick:
+                for i, c in enumerate(list_, 1):
+                    print(f"  {i}. {c['name']}{'  <- on now' if c['mode'] == agent.mode else ''}\n     {DIM}{c['missing'] or c['about']}{RST}")
+                print(f"{DIM}(to switch, type /model and its number, for example /model 2){RST}")
+                continue
+            if pick not in ("1", "2", "3"):
+                print(f"{DIM}(there's no model {pick}; type /model to see them){RST}")
+                continue
+            cmd = "/" + list_[int(pick) - 1]["mode"]
+        if cmd == "/big":
+            cmd = "/" + modes.big()
+        if cmd[1:] in modes.NAMES and cmd[0] == "/":
             want = cmd[1:]
-            if agent.mode == want:
+            if agent.mode == want and not (want == "house" and modes.on_backup()):
+                modes.remember(want)
                 print(f"{DIM}(already on {modes.NAMES[want]}){RST}")
                 continue
             print(f"{DIM}(switching to {modes.NAMES[want]}, takes up to a minute...){RST}", flush=True)

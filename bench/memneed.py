@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """How much memory the everyday model really takes, and how fast it reads and writes: bench/memneed.py full|slim [ITEMS]
 Starts agent/model-server on port 8099, sends one long prompt, stops it. About 40 s."""
-import json, os, signal, subprocess, sys, tempfile, threading, time, urllib.request
+import json, os, signal, subprocess, sys, tempfile, threading, time
+sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../agent")); import door
 how, items = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 2000
 run, port = tempfile.mkdtemp(), "8099"
 env = dict(os.environ, LLM_PORT=port, XDG_RUNTIME_DIR=run)
@@ -34,13 +35,12 @@ try:
         if p.poll() is not None:
             sys.exit("stopped: " + open(run + "/log").read()[-300:])
         try:
-            urllib.request.urlopen(base + "/health", timeout=2)
+            door.call(base + "/health", timeout=2)
             break
         except OSError:
             time.sleep(0.5)
     text = " ".join(f"item {i} costs {i * 7 % 97}" for i in range(items)) + "\nWhat does item 512 cost? Then write a long story about it."
-    r = urllib.request.Request(base + "/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": text}], "max_tokens": 300}).encode(), {"Content-Type": "application/json"})
-    d = json.load(urllib.request.urlopen(r, timeout=90))
+    d = json.load(door.call(base + "/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": text}], "max_tokens": 300}).encode(), timeout=90))
     t = d.get("timings") or {}
     print(f"{how}: free before {before[0]} MiB, lowest {low[0]}, taken {before[0] - low[0]}, swap {before[1]} -> {mem()[1]}, "
           f"prompt {d['usage']['prompt_tokens']} tokens, reading {t.get('prompt_per_second', 0):.0f} tok/s, writing {t.get('predicted_per_second', 0):.0f} tok/s")

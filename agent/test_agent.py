@@ -234,6 +234,26 @@ check("pictures count toward the context", pa.est_tokens() >= 4 * A.PIC_TOKENS)
 pa.sees = False
 check("no eyes: the engine gets text only", not any(isinstance(m["content"], list) for m in pa.for_model()))
 shutil_pic = pa.session
+runs = []
+
+
+def stubborn(tools):  # a model that never stops calling tools, whatever it's told
+    r = A.Reply()
+    r.content = "" if len(runs) % 2 else "Still looking."
+    r.calls = [{"id": "x", "name": "list_dir", "args": {}, "raw": "{}"}]
+    runs.append(tools)
+    return r
+
+
+for said, most in (("unattended, step limit", 23), ("the user says no to going on", 23), ("the user says no to a command", 4)):
+    runs.clear()
+    sb = A.Agent("http://127.0.0.1:1", d, unattended=said.startswith("unattended"))
+    sb.stream = stubborn
+    sb.ask = lambda q: (False, "")
+    if said.endswith("command"):
+        sb.tool = lambda name, args, sb=sb: sb.declined("")
+    sb.turn("look around")
+    check(f"a model that won't stop is stopped: {said}", len(runs) <= most)
 keep, calls = (A.modes.died, A.modes.revive, pa.look_up_model), []
 A.modes.died, A.modes.revive, pa.look_up_model = lambda u, m: "house", lambda u, m: (True, "On the backup."), lambda: setattr(pa, "sees", False)
 
@@ -249,6 +269,20 @@ pa.sees, pa.messages, pa.stream = True, pa.messages[:1], lost
 pa.turn("whats this", [PNG])
 check("out of memory on a picture: the backup that can't see isn't asked about it", len(calls) == 1 and len(pa.messages) == 1)
 A.modes.died, A.modes.revive, pa.look_up_model = keep
+# a script that eats memory without end stops by itself, long before the model would
+import builtins  # noqa: E402
+import io  # noqa: E402
+real_open, before = open, A._spare()
+builtins.open = lambda p, *a, **k: io.StringIO("MemAvailable: 1433600 kB\n") if p == "/proc/meminfo" else real_open(p, *a, **k)
+tight = A._spare()
+builtins.open = real_open
+check("a script may use what's free less 900 MiB", tight == 500 << 20 and 256 << 20 <= before <= 4 << 30)
+keep, A._spare = A._spare, lambda: tight
+rc, out = ag.run_python("x = []\nwhile True:\n    x.append(bytearray(1 << 20))")
+check("a runaway script is stopped by its own limit", rc != 0 and "MemoryError" in out)
+rc, out = ag.run_python("import json, decimal, statistics, concurrent.futures\nprint(sum(range(10**6)))")
+check("a normal script still fits in it", rc == 0 and "499999500000" in out)
+A._spare = keep
 # OS knowledge packs
 check("CachyOS pack", "pacman -Syu" in A.os_facts({"ID": "cachyos", "PRETTY_NAME": "CachyOS"}, False))
 check("Bazzite pack", "Flatpak" in A.os_facts({"ID": "bazzite", "ID_LIKE": "fedora", "NAME": "Bazzite"}, True)

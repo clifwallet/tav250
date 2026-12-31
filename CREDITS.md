@@ -8,7 +8,7 @@ downloads it from the places linked, checks it, and doesn't change it.
 | What | Who | License |
 |---|---|---|
 | [PreonStar](https://github.com/Trecto34/PreonStar), the engine for the main model. Tav is built around it | Trecto (Adan de Oliveira) | AGPL-3.0 |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp), the engine for the backup model and Moonshine | the ggml-org / llama.cpp contributors | MIT |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp), the engine for every other model | the ggml-org / llama.cpp contributors | MIT |
 
 Their source code is at those links.
 
@@ -18,6 +18,9 @@ Their source code is at those links.
 | [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) and [Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B), the original models | Qwen team | Apache-2.0 |
 | [Main model](https://huggingface.co/Trecto/Qwen4-35B-A3B-BCQ) and his eyes for pictures, made small with [bcq-quant](https://github.com/Trecto34/bcq-quant) (AGPL-3.0) | Trecto (Adan de Oliveira) | Apache-2.0 |
 | [Backup model](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF), made small | Unsloth | Apache-2.0 |
+| [Dynamic Qwen4](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) (UD-IQ2_XXS), made small | Unsloth | Apache-2.0 |
+| [The dynamic model's](https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF) and [the backup's](https://huggingface.co/ggml-org/Qwen3.6-35B-A3B-GGUF) eyes for pictures, by Qwen | ggml-org | Apache-2.0 |
+| [Ornith 1.5 9B](https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF), the small model for mini mode | ornith-ai | MIT |
 | [Moonshine](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF), Qwen4 with most refusals removed | OS-Software | Apache-2.0 |
 
 OS-Software made Moonshine with a fork of [Heretic](https://github.com/p-e-w/heretic) by p-e-w (AGPL-3.0), from files by
