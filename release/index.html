@@ -74,6 +74,7 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
 <nav aria-label="On this page"><div class="wrap"><ul>
   <li><a href="#does">What he does</a></li>
   <li><a href="#cant">What he can't do</a></li>
+  <li><a href="#models">Pick a model</a></li>
   <li><a href="#moonshine">Moonshine mode</a></li>
   <li><a href="#privacy">Privacy</a></li>
   <li><a href="#need">What you need</a></li>
@@ -98,8 +99,8 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
   <p>He can look around your system, find and edit files, write and run small programs, and look things up on the web. If you download the offline library, he can also search the CachyOS, Bazzite, Arch and BC-250 guides without internet.</p>
 
   <h3>He can look at pictures</h3>
-  <p>Drop a picture on his window, paste one, or press <strong>Picture</strong>, then ask about it. Screenshots of errors, notes, menus and charts work well. In our own small test, 19 pictures asked about three times each, he got them all right. Real ones will be messier and he can misread them, so check anything important.</p>
-  <p>Pictures stay on your PC, in the same private folder as your chats. This works with the main model, not with the backup model or in Moonshine mode.</p>
+  <p>Drop a picture on his window, paste one, or press <strong>Picture</strong>, then ask about it. Screenshots of errors, notes, menus and charts work well. In our own small test, 19 pictures asked about three times each, the main model got them all right. Real ones will be messier and he can misread them, so check anything important.</p>
+  <p>Pictures stay on your PC, in the same private folder as your chats. This works with all his models. Apart from the main one, they need up to a minute more for the first picture.</p>
 
   <h3>He asks first</h3>
   <p>When something would change your PC, you see the exact command or file change and pick what happens:</p>
@@ -133,6 +134,22 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
     <li>Nobody outside the project has checked the security.</li>
     <li>The setup also comes in Portuguese and Spanish, but no native speaker has checked it yet.</li>
   </ul>
+</section>
+
+<section id="models">
+  <h2>Pick a model</h2>
+  <p>Setup gets the main model. The others are optional. Only one fits in memory at a time; switching takes up to a minute and keeps your chat.</p>
+  <ul>
+    <li><strong>Main:</strong> Qwen4 on PreonStar, the fastest at about 100 tokens a second.</li>
+    <li><strong>Dynamic:</strong> another small version of Qwen4. It scored slightly higher on our hard tasks and writes about 70 tokens a second. 24 GB to download.</li>
+    <li><strong>Backup:</strong> the older Qwen3.6. It uses the least memory of the three.</li>
+    <li><strong>Mini mode:</strong> one small model, for when you want a browser and other programs open next to him. It takes about 6 GB of memory instead of 12. He's fine for everyday questions, and clearly weaker on hard ones. In our tests he once in a while followed an order hidden in a file as far as opening another file (2 of 30 tries). 6 GB to download.</li>
+  </ul>
+  <p>Press <strong>Model</strong> or <strong>Mini</strong> in his window, or type <code>/model</code>, <code>/mini</code> or <code>/big</code> in the terminal. Setup asks if you want the extra ones. To add them later:</p>
+<pre><code>cd ~/tav250
+./agent/get-model dynamic
+./agent/get-model mini</code></pre>
+  <p>Dynamic and mini have only been tried on the author's CachyOS, not on Bazzite.</p>
 </section>
 
 <section id="moonshine">
@@ -173,14 +190,14 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
     <li><strong>Commands you approve</strong> can do anything you could do yourself, including going online.</li>
   </ul>
   <p>Your chats are saved on your PC, in <code>~/.cache/bc250-agent</code>, until you delete them. Only your own user can read them.</p>
-  <p>If other people log in to the same PC, know that they could use the model while it's running, because it has no password.</p>
+  <p>The model only answers Tav. It has a password that he makes himself and that only your user can read, so other people who log in to the same PC and websites you visit can't use it.</p>
 </section>
 
 <section id="need">
   <h2>What you need</h2>
   <ul>
     <li>An AMD BC-250 with CachyOS or Bazzite.</li>
-    <li>About 27 GB of free disk space, 39 GB with the backup model, or about 63 GB with Moonshine too.</li>
+    <li>About 27 GB of free disk space, 39 GB with the backup model, or about 63 GB with Moonshine too. The dynamic model adds 24 GB and mini mode 6 GB.</li>
     <li>Graphics memory set to 512 MB, which most BC-250 gaming guides recommend too. If yours is at 4, 6 or 8 GB, setup tells you how to change it.</li>
     <li>Firefox, for the cartoon window. Bazzite already has it. He also works in a terminal.</li>
   </ul>
@@ -202,10 +219,10 @@ footer { border-top: 1px solid var(--line); padding: 1.75rem 0 3rem; color: var(
   <h2>Install</h2>
   <p>It's an alpha, so back up anything you can't lose. Then open a terminal, paste this line and press Enter:</p>
 <pre><code>curl -fsSL https://clifwallet.github.io/tav250/get.sh | bash</code></pre>
-  <p>It downloads Tav250 (0.8 MB), checks that it arrived unchanged, puts it in <code>~/tav250</code> and starts the setup. It doesn't use admin rights. You can <a href="get.sh">read it first</a>; it's short.</p>
+  <p>It downloads Tav250 (0.9 MB), checks that it arrived unchanged, puts it in <code>~/tav250</code> and starts the setup. It doesn't use admin rights. You can <a href="get.sh">read it first</a>; it's short.</p>
   <p>The models come next. The main one is 24 GB, which takes about 35 minutes on a 100 Mbit connection. If the setup asks you to restart, paste the same line again afterwards and it carries on.</p>
   <details><summary>Rather do it by hand?</summary>
-  <p><a href="tav250-alpha.tar.gz" download>Download Tav250 alpha</a>. To check it, run <code>sha256sum tav250-alpha.tar.gz</code>. It should say:<br><code style="overflow-wrap:anywhere">77ddd181f7585792d2d38f3bb8033690e411396292d34f29a7d668c260eb9bb3</code></p>
+  <p><a href="tav250-alpha.tar.gz" download>Download Tav250 alpha</a>. To check it, run <code>sha256sum tav250-alpha.tar.gz</code>. It should say:<br><code style="overflow-wrap:anywhere">b2cc41401318c688cbe4af507ef2e98fe3e87b02b652957c5a42cfc8d356eb2d</code></p>
 <pre><code>tar xzf ~/Downloads/tav250-alpha.tar.gz -C ~
 cd ~/tav250
 ./setup/wizard.py</code></pre>
@@ -223,6 +240,7 @@ cd ~/tav250
 
 <section id="update">
   <h2>Update him</h2>
+  <p><strong>If you got him before 30 December 2026, please update.</strong> The new version closes a security hole: a web page or file that tricked him could have gotten your files overwritten without him asking first. We found it ourselves and know of nobody who was hit by it.</p>
   <p>In his window, press <strong>Help</strong>, then <strong>Look for an update</strong>. He only looks when you press it.</p>
   <p>No Help button yet, or using the terminal? Close Tav, then paste the same line you install him with:</p>
 <pre><code>curl -fsSL https://clifwallet.github.io/tav250/get.sh | bash</code></pre>
@@ -233,9 +251,7 @@ cd ~/tav250
   <h2>What's to come</h2>
   <p>This is what we're working on. It's a plan, not a promise: something only ships if it passes our tests, and there are no dates.</p>
   <ul>
-    <li><strong>Mini mode:</strong> a much smaller model, so you can keep a browser and other programs open next to him. He'd make more mistakes in it, and he'd still ask before he changes anything. We're choosing the model now.</li>
     <li><strong>A Moonshine that's harder to trick:</strong> we're training it to ignore orders hidden in files and web pages.</li>
-    <li><strong>Pictures in Moonshine mode,</strong> if they fit in the board's memory.</li>
     <li><strong>Moonshine on Bazzite:</strong> it still has to be tested there.</li>
     <li><strong>More boards:</strong> fixes for whatever you run into. Your reports decide what comes first.</li>
   </ul>
@@ -266,7 +282,9 @@ cd ~/tav250
 <pre><code>rm -rf ~/models/qwen4-preonstar
 rm -f ~/models/Qwen3.6-35B-A3B-UD-IQ1_M.gguf</code></pre>
       If you downloaded Moonshine, that's another 24 GB:
-<pre><code>rm -rf ~/models/qwen4-heretic-v3</code></pre></li>
+<pre><code>rm -rf ~/models/qwen4-heretic-v3</code></pre>
+      The dynamic model (24 GB) and the mini one (6 GB), if you have them:
+<pre><code>rm -rf ~/models/qwen4-dynamic ~/models/mini</code></pre></li>
     <li><strong>Delete your chats, what he remembered, and his settings.</strong> This can't be undone.
 <pre><code>rm -rf ~/.cache/bc250-agent ~/.cache/tav250
 rm -rf ~/.config/tav250 ~/.local/state/tav250
@@ -286,9 +304,11 @@ rm -rf ~/tav250</code></pre></li>
   <ul>
     <li><strong>PreonStar</strong> by Trecto (Adan de Oliveira), the engine for the main model. Tav is based on it: <a href="https://github.com/Trecto34/PreonStar">github.com/Trecto34/PreonStar</a></li>
     <li><strong>BCQ quant format and quantizer</strong> by Trecto (Adan de Oliveira): <a href="https://github.com/Trecto34/bcq-quant">github.com/Trecto34/bcq-quant</a></li>
-    <li><strong>llama.cpp</strong>, the engine for the backup model and Moonshine: <a href="https://github.com/ggml-org/llama.cpp">github.com/ggml-org/llama.cpp</a></li>
+    <li><strong>llama.cpp</strong>, the engine for all the other models: <a href="https://github.com/ggml-org/llama.cpp">github.com/ggml-org/llama.cpp</a></li>
     <li><strong>Qwen4 and Qwen3.6</strong> by the Qwen team, the models themselves.</li>
     <li><strong>The backup model's small version</strong> by Unsloth: <a href="https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF">huggingface.co/unsloth</a></li>
+    <li><strong>The dynamic model's small version</strong> by Unsloth: <a href="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF">huggingface.co/unsloth</a></li>
+    <li><strong>Ornith 1.5 9B</strong> by ornith-ai, the mini model: <a href="https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF">huggingface.co/ornith-ai</a></li>
     <li><strong>The Moonshine model</strong> by OS-Software, a changed version of Qwen4: <a href="https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF">huggingface.co/OS-Software</a>. It was made with Heretic by p-e-w, from files by Unsloth and ISTA-DASLab.</li>
     <li><strong>The guides in his offline library:</strong> the Arch Wiki, the CachyOS wiki, the Bazzite docs and elektricM's BC-250 community docs.</li>
     <li><strong>The fonts</strong> Bangers, Fredoka and Patrick Hand, by their authors.</li>

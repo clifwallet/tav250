@@ -5,7 +5,7 @@
 # It doesn't use admin rights. The setup shows every change first and asks. Run it again any time, also to update.
 set -euo pipefail
 main() {
-  local site=${TAV250_SITE:-https://clifwallet.github.io/tav250} sha=77ddd181f7585792d2d38f3bb8033690e411396292d34f29a7d668c260eb9bb3 dir=$HOME/tav250 c
+  local site=${TAV250_SITE:-https://clifwallet.github.io/tav250} sha=b2cc41401318c688cbe4af507ef2e98fe3e87b02b652957c5a42cfc8d356eb2d dir=$HOME/tav250 c
   stop() { printf '\n%s\n' "$*" >&2; exit 1; }
   [ "$(id -u)" != 0 ] || stop "Please run this as your normal user, without sudo."
   [ "$(uname -sm)" = "Linux x86_64" ] || stop "Tav250 needs Linux on a normal PC (x86_64). This is $(uname -sm)."
